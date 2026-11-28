@@ -1,0 +1,25 @@
+name: Share a scenario
+description: A failure that involves more than one feature flag
+title: "Scenario: "
+labels: ["scenario"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario JSON
+      description: Paste the scenario file, or use "Share this scenario" in the app to fill this in.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: What went wrong in real life
+      description: Describe the incident without private details.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Sharing
+      options:
+        - label: This contains no secrets, customer data or private code.
+          required: true

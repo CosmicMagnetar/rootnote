@@ -33,8 +33,16 @@ def read_scenario(path):
     return data
 
 
+def project_root(path):
+    path=Path(path).resolve()
+    return path.parent.parent if path.parent.name in ('adapters','scenarios') else path.parent
+
+
 def run_case(scenario,flags,*,cwd):
     env={**os.environ,'ROOTNOTE_FLAGS_JSON':json.dumps(flags,sort_keys=True)}
+    for name,value in flags.items():
+        key=''.join(c if c.isalnum() else '_' for c in str(name)).upper()
+        env['ROOTNOTE_FLAG_'+key]=json.dumps(value) if isinstance(value,bool) else str(value)
     try:
         proc=subprocess.run(scenario['command'],cwd=str(cwd),env=env,text=True,capture_output=True,
                             timeout=scenario.get('timeout_seconds',5),check=False)
@@ -63,7 +71,7 @@ def analyze_scenario(path, *, identities=None):
     changed=[k for k in healthy if healthy[k]!=failing[k]]
     total=2**len(changed)
     if total>scenario.get('max_trials',128):raise AdapterError(f'{total} combinations exceed configured trial budget')
-    root=path.parent.parent if path.parent.name=='adapters' else path.parent
+    root=project_root(path)
     def repeated(cfg):
         runs=[run_case(scenario,cfg,cwd=root) for _ in range(scenario.get('repeats',3))]
         valid=all(r['valid'] for r in runs)
@@ -144,7 +152,7 @@ import unittest
 from adapter import read_scenario, run_case
 from pathlib import Path
 SCENARIO = %s
-ROOT = SCENARIO.parent.parent if SCENARIO.parent.name == "adapters" else SCENARIO.parent
+ROOT = SCENARIO.parent.parent if SCENARIO.parent.name in ("adapters", "scenarios") else SCENARIO.parent
 FAILING = %r
 INCIDENT_CODE = %r
 HEALTHY = %r

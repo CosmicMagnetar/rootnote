@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "builtin": true,
+  "timeout_seconds": 5,
+  "repeats": 3,
+  "max_trials": 128,
+  "name": "Search shows stale results",
+  "description": "Two flags interact: semantic ranking plus the result cache. Shard count and typo tolerance are decoys.",
+  "command": [
+    "python3",
+    "-S",
+    "scenarios/apps/search_app.py"
+  ],
+  "healthy": {
+    "semantic_search": false,
+    "result_cache": false,
+    "index_shards": 2,
+    "typo_tolerance": false
+  },
+  "failing": {
+    "semantic_search": true,
+    "result_cache": true,
+    "index_shards": 4,
+    "typo_tolerance": true
+  },
+  "flag_notes": {
+    "semantic_search": "Rank with embeddings",
+    "result_cache": "Cache query results",
+    "index_shards": "Number of index shards",
+    "typo_tolerance": "Forgive misspelled queries"
+  }
+}

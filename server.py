@@ -8,11 +8,18 @@ from proof import proof_report
 from flagsmith_capture import capture_flags
 from history import save as save_capture, list_history, get_capture
 from adapter import analyze_scenario
+import scenarios
+from adapter import AdapterError
 from engine import DEFAULT_FLAGS, record, complete_investigation, validate_flags, checkout, BASELINE, create_regression_test
 
 ROOT=Path(__file__).resolve().parent
 WEB=ROOT/'web'
 CURRENT={"snapshot":record(DEFAULT_FLAGS)}
+BIND={'host':'127.0.0.1'}
+
+def custom_allowed():
+    return os.getenv('ROOTNOTE_ALLOW_CUSTOM')=='1' or BIND['host'] in ('127.0.0.1','localhost','::1')
+
 
 def read_flagsmith():
     identity=os.getenv('FLAGSMITH_IDENTITY','demo-customer-17')
@@ -66,7 +73,29 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.guard("GET"):return
         path=urlparse(self.path).path
-        if path=='/api/health':return self.sendjson({'ok':True,'live_configured':bool(os.getenv('FLAGSMITH_ENVIRONMENT_KEY')),'version':'0.6.0','live_writes_enabled':os.getenv('ROOTNOTE_ALLOW_LIVE_WRITES')=='1'})
+        if path in ('/app','/app/'):
+            self.path='/app.html'
+            return super().do_GET()
+        if path=='/api/scenarios':return self.sendjson({'scenarios':scenarios.list_all()})
+        if path.startswith('/api/scenarios/'):
+            parts=path.split('/')[3:]
+            try:
+                sid=parts[0]
+                if len(parts)==1:return self.sendjson(scenarios.get(sid))
+                if parts[1]=='analyze':return self.sendjson(scenarios.analyze(sid))
+                if parts[1]=='regression-test':
+                    raw=scenarios.regression(sid).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type','text/x-python; charset=utf-8')
+                    self.send_header('Content-Disposition',f'attachment; filename=regression_{sid.replace("-","_")}.py')
+                    self.send_header('Content-Length',str(len(raw)))
+                    self.end_headers()
+                    return self.wfile.write(raw)
+            except KeyError:return self.sendjson({'error':'Unknown scenario'},404)
+            except (AdapterError,ValueError) as e:return self.sendjson({'error':str(e)},400)
+            except Exception as e:return self.sendjson({'error':str(e)},500)
+            return self.sendjson({'error':'Unknown endpoint'},404)
+        if path=='/api/health':return self.sendjson({'ok':True,'live_configured':bool(os.getenv('FLAGSMITH_ENVIRONMENT_KEY')),'version':'0.6.0','live_writes_enabled':os.getenv('ROOTNOTE_ALLOW_LIVE_WRITES')=='1','custom_commands':custom_allowed()})
         if path=='/api/snapshot':return self.sendjson(CURRENT['snapshot'])
         if path=='/api/history':return self.sendjson({'captures':list_history()})
         if path.startswith('/api/history/'):
@@ -97,6 +126,23 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.guard("POST"):return
         path=urlparse(self.path).path
         try:
+            if path=='/api/scenarios' or path.startswith('/api/scenarios/'):
+                length=int(self.headers.get('Content-Length','0'))
+                if length>20000 or length<0:raise ValueError('Invalid payload length')
+                data=json.loads(self.rfile.read(length) or b'{}')
+                parts=path.split('/')[3:]
+                if not parts:return self.sendjson(scenarios.save(data,allow_commands=custom_allowed()),201)
+                sid,action=parts[0],(parts[1] if len(parts)>1 else '')
+                if action=='run':return self.sendjson(scenarios.run_once(sid,data.get('flags')))
+                if action=='analyze':
+                    h,f=data.get('healthy_identity'),data.get('failing_identity')
+                    if h or f:
+                        if not (isinstance(h,str) and isinstance(f,str) and h.strip() and f.strip() and len(h)<200 and len(f)<200):raise ValueError('Give both a healthy and a failing identity')
+                        return self.sendjson(scenarios.analyze(sid,(h.strip(),f.strip())))
+                    return self.sendjson(scenarios.analyze(sid))
+                if action=='delete':
+                    scenarios.delete(sid);return self.sendjson({'deleted':sid})
+                return self.sendjson({'error':'Unknown endpoint'},404)
             if path in ('/api/agent-plan','/api/agent-approve','/api/agent-apply'):
                 length=int(self.headers.get('Content-Length','0'))
                 if length>3000 or length<2: raise ValueError('Invalid payload')
@@ -124,11 +170,13 @@ class Handler(SimpleHTTPRequestHandler):
             CURRENT['snapshot']=snapshot
             save_capture(snapshot)
             return self.sendjson({'snapshot':snapshot,'analysis':complete_investigation(snapshot)})
+        except KeyError:return self.sendjson({'error':'Unknown scenario'},404)
         except Exception as e:return self.sendjson({'error':str(e)},400)
 
 if __name__=='__main__':
     port=int(os.getenv('PORT',8765))
     host=os.getenv('ROOTNOTE_HOST','127.0.0.1')
+    BIND['host']=host
     if host not in ('127.0.0.1','localhost','::1') and not os.getenv('ROOTNOTE_ACCESS_PASSWORD'):
         raise SystemExit('Refusing public network binding without ROOTNOTE_ACCESS_PASSWORD')
     print(f'Rootnote listening on {host}:{port} (demo mode is explicit; HTTPS reverse proxy required for remote access)')

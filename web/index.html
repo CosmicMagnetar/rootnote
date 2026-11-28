@@ -3,292 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="description" content="Rootnote reproduces a failing checkout, finds the smallest feature-flag change behind it, and verifies each repair against the app's own test.">
-<title>Rootnote: find the flag behind the failure</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='6' fill='%231b1a17'/%3E%3Cpath d='M16 25V16M16 16L10.5 10M16 16L21.5 10' stroke='%23f4f0e8' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='10' cy='8.4' r='2.4' fill='%23f4f0e8'/%3E%3Ccircle cx='22' cy='8.4' r='2.4' fill='%23ff6b47'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="/style.css">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Rootnote runs your own test against every combination of your feature flags, finds the smallest set that causes a failure, and proves which change fixes it. Open source.">
+<title>Rootnote: find the flag that broke it</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1.5' y='1.5' width='29' height='29' rx='8' fill='%2315161c' stroke='%23363744'/%3E%3Cpath d='M12 7v15' stroke='%23eceef2' stroke-width='1.9' stroke-linecap='round'/%3E%3Cpath d='M12 7l11 4.2L12 15.4z' fill='%23ff5a36'/%3E%3Cpath d='M12 22v4M12 22c0 2.6-2.6 3.6-5 4M12 22c0 2.6 2.6 3.6 5 4' stroke='%23eceef2' stroke-width='1.9' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/art.css"><link rel="stylesheet" href="/landing.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<script src="/art.js"></script>
+<script>document.body.insertAdjacentHTML('afterbegin', RN.logoSymbol)</script>
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 32 32">
-    <rect x="3" y="3" width="26" height="26" rx="6" class="lg-page"/>
-    <path d="M16 25V16M16 16L10.5 10M16 16L21.5 10" class="lg-stroke"/>
-    <circle cx="10" cy="8.4" r="2.4" class="lg-dot"/>
-    <circle cx="22" cy="8.4" r="2.4" class="lg-fail"/>
-    <circle cx="16" cy="25" r="1.7" class="lg-dot"/>
-  </symbol>
-</svg>
-
-<div class="shell">
-  <header class="top">
-    <a class="brand" href="#overview" aria-label="Rootnote, home">
-      <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
-      <span class="wordmark">Rootnote</span>
-    </a>
-    <div class="top-right">
-      <span class="pill" id="conn-pill"><i class="dot" id="conn-dot"></i><span id="conn-text">Checking</span></span>
-      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch colour theme"><span id="theme-label">Theme</span></button>
-    </div>
-  </header>
-
-  <nav class="steps" aria-label="Investigation steps" id="steps">
-    <button class="step" data-page="overview"><b>01</b><span>Case</span></button>
-    <button class="step" data-page="replay"><b>02</b><span>Replay</span></button>
-    <button class="step" data-page="diff"><b>03</b><span>Diff</span></button>
-    <button class="step" data-page="matrix"><b>04</b><span>Matrix</span></button>
-    <button class="step" data-page="proof"><b>05</b><span>Proof</span></button>
-    <button class="step" data-page="adapter"><b>06</b><span>App test</span></button>
-    <button class="step" data-page="agent"><b>07</b><span>Repair</span></button>
-    <button class="step" data-page="receipt"><b>08</b><span>Receipt</span></button>
-    <button class="step step-last" data-page="connect"><b>09</b><span>Flagsmith</span></button>
+<header class="nav">
+  <a class="brand" href="/" aria-label="Rootnote home"><script>document.write(RN.logo)</script><span class="wordmark">Rootnote</span></a>
+  <nav class="nav-links" aria-label="Page sections">
+    <a href="#how">How it works</a><a href="#any">Your app</a><a href="#live">Try it</a><a href="#contribute">Contribute</a>
   </nav>
+  <div class="nav-actions">
+    <button class="btn quiet sm" id="theme-toggle" type="button">Light mode</button>
+    <a class="btn sm" href="https://github.com/CosmicMagnetar/rootnote" target="_blank" rel="noreferrer">GitHub</a>
+    <a class="btn primary sm" href="/app">Open the app</a>
+  </div>
+</header>
 
-  <main id="main" tabindex="-1">
-    <section class="case" aria-label="Current case">
-      <div class="case-meta">
-        <p class="eyebrow" id="case-source">Loading case</p>
-        <p class="case-line" id="case-line"></p>
+<main id="main">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="kicker">Open-source feature flag forensics</p>
+      <h1>Find the flag that broke it.</h1>
+      <p class="sub">Something fails in production and a dozen flags could be responsible. Rootnote runs your own test against every combination, finds the smallest set that causes the failure, and proves which change fixes it.</p>
+      <div class="cta">
+        <a class="btn primary lg" href="/app">Open the app</a>
+        <a class="btn lg" href="https://github.com/CosmicMagnetar/rootnote" target="_blank" rel="noreferrer">View on GitHub</a>
       </div>
-      <div class="verdict" id="verdict" data-state="idle" aria-live="polite">
-        <span class="verdict-word" id="verdict-word">Reading</span>
-        <span class="verdict-code" id="verdict-code">&nbsp;</span>
+      <div class="code install" aria-label="Install and run">
+        <button class="btn sm copy" id="copy-install" type="button">Copy</button>
+        <pre id="install-cmd">git clone https://github.com/CosmicMagnetar/rootnote
+cd rootnote &amp;&amp; python3 server.py</pre>
       </div>
-    </section>
+      <ul class="facts" id="facts">
+        <li><b>0</b><span>dependencies. Python 3 only.</span></li>
+        <li><b id="f-scn">4</b><span>built-in scenarios to try</span></li>
+        <li><b id="f-combo">0</b><span>combinations tested live</span></li>
+      </ul>
+    </div>
+    <div class="hero-art" aria-label="Live graph of every flag combination for the checkout scenario">
+      <div class="art-head"><span class="tag">Live result</span><span class="muted" id="art-title">Loading the checkout test</span></div>
+      <div id="hero-lattice" class="art-body"></div>
+      <div class="legend"><span><i class="sw p"></i>Passes</span><span><i class="sw f"></i>Fails</span><span><i class="sw t"></i>Where it tips over</span></div>
+    </div>
+  </section>
 
-    <!-- 01 CASE -->
-    <section class="page" id="overview">
-      <div class="page-head">
-        <h1>Find the flag behind the failure.</h1>
-        <p class="lede">Set the four flags the checkout reads, run the real test, and watch which combination breaks it. Everything below is computed by the engine on each run.</p>
-      </div>
+  <section id="how" class="band">
+    <div class="wrap">
+      <h2>Three steps, no guesswork</h2>
+      <ol class="steps3">
+        <li><span class="n">1</span><h3>Describe the problem</h3><p>Name your flags, give the settings that work and the settings that fail, and point to a test command. Any command that can read an environment variable will do.</p></li>
+        <li><span class="n">2</span><h3>Test every combination</h3><p>Rootnote starts your test once per combination of the flags that differ, three times each, and records exactly what came back.</p></li>
+        <li><span class="n">3</span><h3>Get the cause and the fix</h3><p>It reports the smallest set of flags that reproduces the failure, retests every fix, and writes a regression test you can keep.</p></li>
+      </ol>
+    </div>
+  </section>
 
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head">
-            <h2>Flag board</h2>
-            <span class="note" id="board-state">Matches last run</span>
-          </div>
-          <div id="flag-board" class="board"></div>
-          <div class="btn-row">
-            <button class="btn primary" id="run-draft" type="button">Run checkout test</button>
-            <button class="btn" id="load-incident" type="button">Load the incident</button>
-            <button class="btn ghost" id="load-healthy" type="button">Set healthy baseline</button>
-          </div>
-        </div>
+  <section id="any" class="band alt">
+    <div class="wrap two">
+      <div>
+        <h2>Works on your app, not just ours</h2>
+        <p class="lead">A scenario is a small JSON file. The command can be anything: a pytest run, an npm script, a curl against staging. If it prints one JSON line, or exits non-zero when it fails, Rootnote can investigate it.</p>
+        <ul class="ticks">
+          <li>Up to 8 flags, on/off, numbers or text</li>
+          <li>Your test sees each combination in <code>ROOTNOTE_FLAGS_JSON</code> and <code>ROOTNOTE_FLAG_NAME</code></li>
+          <li>Wrap any existing test with one line, no code changes</li>
+          <li>Read real flag values for two customers from self-hosted Flagsmith</li>
+        </ul>
+        <a class="btn lg" href="/app#scenarios">Add your own scenario</a>
+      </div>
+      <div class="stack">
+        <div class="code"><button class="btn sm copy" data-copy="scn" type="button">Copy</button><pre id="scn"><span class="c-m">// scenarios/my-app.json</span>
+{
+  <span class="c-k">"name"</span>: <span class="c-s">"Checkout returns 502"</span>,
+  <span class="c-k">"command"</span>: [<span class="c-s">"python3"</span>, <span class="c-s">"scenarios/apps/rootnote_wrap.py"</span>,
+              <span class="c-s">"--"</span>, <span class="c-s">"pytest"</span>, <span class="c-s">"-x"</span>, <span class="c-s">"tests/test_checkout.py"</span>],
+  <span class="c-k">"healthy"</span>: { <span class="c-k">"new_checkout"</span>: <span class="c-n">false</span>, <span class="c-k">"route"</span>: <span class="c-s">"stable"</span> },
+  <span class="c-k">"failing"</span>: { <span class="c-k">"new_checkout"</span>: <span class="c-n">true</span>,  <span class="c-k">"route"</span>: <span class="c-s">"beta"</span> }
+}</pre></div>
+      </div>
+    </div>
+  </section>
 
-        <div class="block">
-          <div class="block-head">
-            <h2>What the app did</h2>
-            <span class="note" id="latency">&nbsp;</span>
-          </div>
-          <p class="result-msg" id="result-msg">&nbsp;</p>
-          <ol class="chain" id="chain" aria-label="Failure conditions"></ol>
-          <p class="note small">The conditions come from the bundled sample checkout. They are not inferred from real traffic.</p>
-        </div>
-      </div>
+  <section id="live" class="band">
+    <div class="wrap">
+      <h2>Try it on a real run</h2>
+      <p class="lead">Each result below was just computed by starting the scenario's test command as a separate process. Nothing is pre-recorded.</p>
+      <div class="tabs" role="tablist" id="live-tabs" aria-label="Built-in scenarios"></div>
+      <div class="live-panel" id="live-panel" role="tabpanel" aria-live="polite"></div>
+    </div>
+  </section>
 
-      <dl class="stats" id="stats">
-        <div><dt>Combinations tested</dt><dd id="m-runs">0</dd></div>
-        <div><dt>Smallest failing set</dt><dd id="m-size">0</dd></div>
-        <div><dt>One-flag repairs</dt><dd id="m-fixes">0</dd></div>
-        <div><dt>Replays that agree</dt><dd id="m-repro">0</dd></div>
-      </dl>
-    </section>
+  <section id="contribute" class="band alt">
+    <div class="wrap">
+      <h2>Built in the open. Come build it.</h2>
+      <p class="lead">Rootnote is a small Python project with no dependencies. The most useful contribution is a scenario: a real failure shape that the engine should handle.</p>
+      <div class="cards3">
+        <a class="card" href="https://github.com/CosmicMagnetar/rootnote/issues/new?template=scenario.yml" target="_blank" rel="noreferrer"><h3>Share a scenario</h3><p>Describe a failure that involves more than one flag. We turn it into a built-in example.</p><span class="more">Open an issue</span></a>
+        <a class="card" href="https://github.com/CosmicMagnetar/rootnote/issues/new?template=bug.yml" target="_blank" rel="noreferrer"><h3>Report a bug</h3><p>Something gave a wrong answer or looked broken. Tell us what you ran.</p><span class="more">Open an issue</span></a>
+        <a class="card" href="https://github.com/CosmicMagnetar/rootnote/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer"><h3>Send a pull request</h3><p>Setup takes one command and the tests run in under ten seconds.</p><span class="more">Read the guide</span></a>
+      </div>
+    </div>
+  </section>
+</main>
 
-    <!-- 02 REPLAY -->
-    <section class="page hidden" id="replay">
-      <div class="page-head">
-        <h1>Replay it.</h1>
-        <p class="lede">Drag a flag into the box, or press it, to put that flag back to its healthy value and see what the recorded run says.</p>
-      </div>
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head"><h2>Captured flags</h2><span class="note">Press or drag</span></div>
-          <div id="replay-flags" class="chips"></div>
-          <div id="replay-drop" class="drop" aria-live="polite">
-            <span class="drop-hint">Drop a flag here</span>
-          </div>
-          <div class="btn-row"><button class="btn primary" id="run-replay" type="button">Reproduce the incident</button></div>
-        </div>
-        <div class="block">
-          <div class="block-head"><h2>Assertion</h2></div>
-          <dl class="kv" id="replay-output"><div><dt>Status</dt><dd>Press “Reproduce the incident”.</dd></div></dl>
-          <p class="note small">Replay reruns the captured four flags. It does not record user sessions.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 03 DIFF -->
-    <section class="page hidden" id="diff">
-      <div class="page-head">
-        <h1>What changed, and what fixes it.</h1>
-        <p class="lede">The failing flags next to a healthy reference, then every repair that was actually retested.</p>
-      </div>
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head"><h2>Healthy against failing</h2><span class="note" id="diff-summary"></span></div>
-          <div class="table" role="table" aria-label="Flag differences">
-            <div class="tr th" role="row"><span role="columnheader">Flag</span><span role="columnheader">Healthy</span><span role="columnheader">Failing</span></div>
-            <div id="root-diff"></div>
-          </div>
-        </div>
-        <div class="block">
-          <div class="block-head"><h2>Verified repairs</h2><button class="btn small" id="export-test" type="button">Download regression test</button></div>
-          <div id="verified-repairs"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 04 MATRIX -->
-    <section class="page hidden" id="matrix">
-      <div class="page-head">
-        <h1>Every combination, tested.</h1>
-        <p class="lede">Each cell is one subset of the flags that differ from the healthy baseline, run through the checkout test.</p>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>Counterfactual matrix</h2><button class="btn small" id="run-analysis" type="button">Run all again</button></div>
-        <div id="matrix-grid" class="mgrid"></div>
-        <div class="legend"><span><i class="sw pass"></i>Passes</span><span><i class="sw fail"></i>Fails</span><span class="note" id="matrix-count"></span></div>
-      </div>
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head"><h2>Smallest failing set</h2></div>
-          <div id="minimal-list" class="chips static"></div>
-        </div>
-        <div class="block">
-          <div class="block-head"><h2>One-flag repairs</h2></div>
-          <div id="repairs"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 05 PROOF -->
-    <section class="page hidden" id="proof">
-      <div class="page-head">
-        <h1>Try to break the finding.</h1>
-        <p class="lede">Five checks that can fail: repeat the failure, confirm a healthy control, remove each flag, revert unrelated flags, retest every repair. If any fails, the finding is marked inconclusive.</p>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>Checks</h2><div class="inline"><span class="tag" id="proof-status">Not run</span><button class="btn primary small" id="run-proof" type="button">Run checks</button></div></div>
-        <div id="proof-checks" class="lines"><p class="note">Run the checks to see results.</p></div>
-        <p class="note small" id="proof-scope">All five checks share one sample test engine, so they are not independent evidence.</p>
-      </div>
-      <div class="grid-2">
-        <div class="block"><div class="block-head"><h2>Removal tests</h2></div><div id="proof-witnesses" class="lines"></div></div>
-        <div class="block"><div class="block-head"><h2>Controls and retests</h2></div><div id="proof-controls" class="lines"></div></div>
-      </div>
-    </section>
-
-    <!-- 06 ADAPTER -->
-    <section class="page hidden" id="adapter">
-      <div class="page-head">
-        <h1>Run the app’s own test.</h1>
-        <p class="lede">Starts the checkout as a separate process for every flag configuration, three runs each, and reports only what the process returned.</p>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>External test run</h2><button class="btn primary small" id="run-external" type="button">Run external tests</button></div>
-        <div id="external-summary" class="lines"><p class="note">Not run yet.</p></div>
-        <details class="raw"><summary>Raw receipt</summary><pre id="external-raw">Waiting for a run.</pre></details>
-        <p class="note small">The command comes from adapters/checkout.json. Only run commands you trust.</p>
-      </div>
-    </section>
-
-    <!-- 07 REPAIR -->
-    <section class="page hidden" id="agent">
-      <div class="page-head">
-        <h1>Propose, approve, apply.</h1>
-        <p class="lede">The investigator tests every candidate repair first. Nothing changes until you approve the exact plan, and the result is read back and retested.</p>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>Investigation</h2></div>
-        <div class="btn-row">
-          <button class="btn primary" id="agent-investigate" type="button">Investigate</button>
-          <button class="btn" id="agent-model" type="button">Ask local model</button>
-        </div>
-        <div id="agent-output" class="lines"><p class="note">Run the investigation to see the evidence and the repairs it verified.</p></div>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>Approval gate</h2><span class="note">Test environment only</span></div>
-        <ol class="gate" id="gate">
-          <li data-step="plan"><b>1</b><span>Plan</span></li>
-          <li data-step="approve"><b>2</b><span>Approve</span></li>
-          <li data-step="apply"><b>3</b><span>Apply and verify</span></li>
-        </ol>
-        <p class="plan-title" id="agent-plan-title">No plan yet</p>
-        <dl class="kv" id="agent-plan-detail"><div><dt>Plan</dt><dd>Generate a plan to review the exact change.</dd></div></dl>
-        <label class="check"><input type="checkbox" id="agent-live"> Write to a real self-hosted Flagsmith (off unless enabled on the server)</label>
-        <div class="btn-row">
-          <button class="btn" id="agent-plan" type="button">Generate plan</button>
-          <button class="btn" id="agent-approve" type="button" disabled>Approve this plan</button>
-          <button class="btn primary" id="agent-apply" type="button" disabled>Apply and verify</button>
-        </div>
-        <p class="note small" id="agent-result">No repair applied.</p>
-      </div>
-    </section>
-
-    <!-- 08 RECEIPT -->
-    <section class="page hidden" id="receipt">
-      <div class="page-head">
-        <h1>Keep the evidence.</h1>
-        <p class="lede">Where the values came from, the raw record, and every earlier capture on this server.</p>
-      </div>
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head"><h2>Provenance</h2><button class="btn small" id="download-report" type="button">Download JSON</button></div>
-          <dl class="kv" id="receipt-meta"></dl>
-        </div>
-        <div class="block">
-          <div class="block-head"><h2>Raw record</h2><button class="btn small" id="copy-json" type="button">Copy</button></div>
-          <pre class="json" id="json-view"></pre>
-        </div>
-      </div>
-      <div class="block">
-        <div class="block-head"><h2>Case history</h2><button class="btn small" id="refresh-history" type="button">Refresh</button></div>
-        <div id="history" class="lines"><p class="note">Loading.</p></div>
-      </div>
-    </section>
-
-    <!-- 09 CONNECT -->
-    <section class="page hidden" id="connect">
-      <div class="page-head">
-        <h1>Connect open-source Flagsmith.</h1>
-        <p class="lede">Rootnote reads the flag values a customer was actually served from a self-hosted Flagsmith, then runs the same investigation on them. Capture is read-only.</p>
-      </div>
-      <div class="grid-2">
-        <div class="block">
-          <div class="block-head"><h2>Status</h2></div>
-          <dl class="kv" id="connect-status"></dl>
-          <div class="btn-row"><button class="btn primary" id="capture-live" type="button">Capture from Flagsmith</button></div>
-          <p class="note small" id="connect-result"></p>
-        </div>
-        <div class="block">
-          <div class="block-head"><h2>Set it up</h2><button class="btn small" id="copy-setup" type="button">Copy</button></div>
-          <pre class="json" id="setup-code">docker run -p 8000:8000 flagsmith/flagsmith:latest
-
-export FLAGSMITH_API_BASE=http://localhost:8000/api/v1
-export FLAGSMITH_ENVIRONMENT_KEY=&lt;client-side environment key&gt;
-export FLAGSMITH_IDENTITY=&lt;customer identity&gt;
-python3 server.py</pre>
-          <p class="note small">Full hosting guide: <a href="https://docs.flagsmith.com/deployment-self-hosting/hosting-guides/docker" target="_blank" rel="noreferrer">docs.flagsmith.com</a>. Rootnote never writes to Flagsmith unless the server sets ROOTNOTE_ALLOW_LIVE_WRITES=1 and you approve a plan.</p>
-        </div>
-      </div>
-    </section>
-
-    <footer class="foot">
-      <span>Rootnote · open source</span>
-      <a href="https://github.com/CosmicMagnetar/rootnote" target="_blank" rel="noreferrer">Source on GitHub</a>
-      <span>Synthetic sample checkout. No real payments.</span>
-    </footer>
-  </main>
-</div>
-
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js"></script>
+<footer class="foot">
+  <div class="wrap row">
+    <span class="brandline"><script>document.write(RN.logo)</script> Rootnote</span>
+    <span class="muted">Open source. Built for the Toggle Wars hackathon, Track 3.</span>
+    <a href="https://github.com/CosmicMagnetar/rootnote" target="_blank" rel="noreferrer">GitHub</a>
+  </div>
+</footer>
+<script src="/landing.js"></script>
 </body>
 </html>

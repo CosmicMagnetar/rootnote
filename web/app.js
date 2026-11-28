@@ -1,326 +1,348 @@
 'use strict';
-/* Rootnote UI. Every number and result shown here comes from the server's engine. */
+/* Rootnote app. Every result on screen comes from running the scenario's real test command. */
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const SHORT = {checkout_v2:'v2', payment_route:'route', fraud_guard:'guard', retry_enabled:'retry'};
-const OPTS = {checkout_v2:[false,true], payment_route:['stable','beta'], fraud_guard:[false,true], retry_enabled:[false,true]};
-const NOTE = {
-  checkout_v2:'Use the new checkout flow',
-  payment_route:'Which payment path takes the order',
-  fraud_guard:'Screen the order before dispatch',
-  retry_enabled:'Retry a rejected payment once'
-};
-const fmt = v => v === true ? 'on' : v === false ? 'off' : String(v);
-const state = {last:null, draft:null, plan:null, approved:false, health:null, busy:false};
+const esc = RN.esc, fmt = RN.fmt;
+RN.initTheme($('theme-toggle'));
+const state = {scenarios: [], sc: null, cache: {}, draft: null, last: null, health: {}, page: 'overview', live: null};
+let token = 0, toastTimer;
 
 async function api(path, method = 'GET', body = null) {
-  const res = await fetch('/api/' + path, {method, headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : null});
-  let v = {};
-  try { v = await res.json(); } catch (_) {}
+  const res = await fetch('/api/' + path, {method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : null});
+  let v = {}; try { v = await res.json(); } catch (_) {}
   if (!res.ok) throw new Error(v.error || 'Request failed (' + res.status + ')');
   return v;
 }
-let toastTimer;
-function notify(msg, err = false) {
-  const t = $('toast');
-  t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), err ? 6000 : 3500);
+function toast(msg, err = false) {
+  const t = $('toast'); t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), err ? 6500 : 3200);
 }
 async function busy(btn, fn) {
   if (btn.classList.contains('busy')) return;
   btn.classList.add('busy'); btn.disabled = true;
-  try { await fn(); } catch (e) { notify(e.message, true); }
-  finally { btn.classList.remove('busy'); btn.disabled = false; syncGate(); }
+  try { await fn(); } catch (e) { toast(e.message, true); } finally { btn.classList.remove('busy'); btn.disabled = false; }
 }
-function countTo(el, n, suffix = '') {
-  const to = Number(n) || 0, from = Number(el.dataset.v || 0);
-  el.dataset.v = to;
-  if (reduced || from === to) { el.textContent = to + suffix; return; }
-  const t0 = performance.now(), dur = 600;
-  const tick = now => {
-    const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
-    el.textContent = Math.round(from + (to - from) * e) + suffix;
-    if (p < 1) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
+const ICON = {ok: '<svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg>', bad: '<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg>', na: '<svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg>'};
+const head = (t, l) => `<div class="ph"><h1>${esc(t)}</h1><p>${esc(l)}</p></div>`;
+const chips = (arr, cls = '') => arr.map(x => `<span class="chip ${cls}">${esc(x)}</span>`).join('');
 const stagger = i => ` style="--i:${i}"`;
 
-/* ---------- Flag board ---------- */
+/* ---------- Scenario state ---------- */
+function analysis() {
+  const id = state.sc.id;
+  return state.cache[id] || (state.cache[id] = api('scenarios/' + id + '/analyze').catch(e => { delete state.cache[id]; throw e; }));
+}
+function selectScenario(id, quiet) {
+  const sc = state.scenarios.find(s => s.id === id) || state.scenarios[0];
+  if (!sc) return;
+  state.sc = sc; state.draft = {...sc.failing}; state.last = null;
+  $('scenario-select').value = sc.id;
+  const u = new URL(location.href); u.searchParams.set('s', sc.id); history.replaceState(null, '', u);
+  document.title = sc.name + ' · Rootnote';
+  if (!quiet) navigate(state.page);
+}
+async function loadScenarios(keep) {
+  state.scenarios = (await api('scenarios')).scenarios;
+  const sel = $('scenario-select');
+  sel.innerHTML = state.scenarios.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.builtin ? '' : ' (yours)'}</option>`).join('');
+  const want = keep || new URL(location.href).searchParams.get('s');
+  selectScenario(state.scenarios.some(s => s.id === want) ? want : state.scenarios[0].id, true);
+}
+$('scenario-select').addEventListener('change', e => selectScenario(e.target.value));
+
+function failBanner(a) {
+  if (a.status === 'verified_in_test_space') return '';
+  let why = 'The results were not steady enough to prove anything.';
+  if (a.healthy_result.ok !== true) why = 'The healthy settings did not pass, so there is nothing to compare against.';
+  else if (a.failing_result.ok !== false) why = 'The failing settings did not fail, so the problem did not reproduce.';
+  else if (!a.trials.every(t => t.stable)) why = 'Some combinations gave different answers on repeat runs.';
+  return `<div class="panel sec" style="border-color:var(--warn);margin-bottom:16px"><div class="ph2"><h2>Inconclusive</h2><span class="tag">Needs attention</span></div><p class="note">${esc(why)} Check that your command prints one JSON line with an ok value and gives the same answer every time.</p></div>`;
+}
+const errBox = (e, hint) => `<div class="panel"><div class="ph2"><h2>That did not work</h2></div><p class="err" style="margin:0">${esc(e.message)}</p>${hint ? `<p class="note mt">${esc(hint)}</p>` : ''}</div>`;
+async function inBody(scene, caption, promise, min) {
+  const body = $('body');
+  return RN.withLoader(body, scene, caption, promise, min);
+}
+function countTo(el, n) {
+  const to = Number(n) || 0, from = Number(el.dataset.v || 0); el.dataset.v = to;
+  if (RN.reduced || from === to) { el.textContent = to; return; }
+  const t0 = performance.now();
+  const tick = now => { const p = Math.min(1, (now - t0) / 600); el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Pages ---------- */
+const pages = {};
+
+pages.overview = async tok => {
+  const sc = state.sc, view = $('view');
+  view.innerHTML = head(sc.name, sc.description || 'Set the flags, run the test, and see which combinations break it.') + '<div id="body"></div>';
+  let a;
+  try { a = await inBody('scan', 'Running ' + sc.combinations + ' combinations', analysis(), 1000); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e, 'Open "Your tests" to check the command.'); return; }
+  if (tok !== token) return;
+  const minSizes = a.minimal_failure_signatures.map(s => s.length);
+  $('body').innerHTML = failBanner(a) + `
+    <div class="grid2 wide sec">
+      <div class="panel"><div class="ph2"><h2>Flags</h2><span class="note" id="board-state"></span></div><div id="board"></div>
+        <div class="row mt"><button class="btn primary" id="run-draft" type="button">Run test</button><button class="btn" id="use-healthy" type="button">Healthy settings</button><button class="btn" id="use-failing" type="button">Failing settings</button></div></div>
+      <div class="panel"><div class="ph2"><h2>Result</h2><span class="tag" id="r-tag">Not run</span></div><div id="result"></div></div>
+    </div>
+    <dl class="stats sec">
+      <div class="stat"><dt>Combinations tested</dt><dd data-n="${a.configuration_count}">0</dd></div>
+      <div class="stat"><dt>Test runs</dt><dd data-n="${a.process_executions}">0</dd></div>
+      <div class="stat"><dt>${a.minimal_failure_signatures.length > 1 ? 'Separate causes' : 'Flags in the cause'}</dt><dd data-n="${a.minimal_failure_signatures.length > 1 ? a.minimal_failure_signatures.length : (minSizes[0] || 0)}">0</dd></div>
+      <div class="stat"><dt>Verified fixes</dt><dd data-n="${a.minimum_repairs.length}">0</dd></div>
+    </dl>
+    <div class="panel sec"><div class="ph2"><h2>Every combination</h2><button class="btn sm" data-go="combos" type="button">Open full graph</button></div><div id="mini"></div></div>`;
+  view.querySelectorAll('.stat dd').forEach(d => countTo(d, d.dataset.n));
+  RN.drawLattice($('mini'), a, {compact: true});
+  renderBoard(); renderResult();
+  $('use-healthy').onclick = () => { state.draft = {...sc.healthy}; renderBoard(); };
+  $('use-failing').onclick = () => { state.draft = {...sc.failing}; renderBoard(); };
+  $('run-draft').onclick = e => busy(e.currentTarget, runDraft);
+  if (!state.last) { try { await runDraft(); } catch (e) { toast(e.message, true); } }
+};
 function renderBoard() {
-  const base = state.last ? state.last.snapshot.flags : {};
-  $('flag-board').innerHTML = Object.keys(OPTS).map(k => {
-    const changed = state.draft && base[k] !== state.draft[k];
-    const seg = OPTS[k].map(o => `<button type="button" data-flag="${k}" data-val="${esc(o)}" aria-pressed="${state.draft && state.draft[k] === o}">${fmt(o)}</button>`).join('');
-    return `<div class="frow${changed ? ' changed' : ''}"><span class="fname">${k}</span><div class="seg" role="group" aria-label="${k}">${seg}</div><span class="fnote">${NOTE[k]}</span></div>`;
+  const sc = state.sc, host = $('board'); if (!host) return;
+  const base = state.last ? state.last.flags : sc.failing;
+  host.innerHTML = sc.flags.map(k => {
+    const opts = [sc.healthy[k], sc.failing[k]].filter((v, i, arr) => arr.indexOf(v) === i);
+    const seg = opts.map(o => `<button type="button" data-f="${esc(k)}" data-i="${[sc.healthy[k], sc.failing[k]].indexOf(o)}" aria-pressed="${state.draft[k] === o}">${esc(fmt(o))}</button>`).join('');
+    return `<div class="frow${state.draft[k] !== base[k] ? ' edited' : ''}"><span class="fname">${esc(k)}</span><div class="seg" role="group" aria-label="${esc(k)}">${seg}</div><span class="fnote">${esc(sc.notes[k] || '')}</span></div>`;
   }).join('');
-  const dirty = state.last && Object.keys(OPTS).some(k => base[k] !== state.draft[k]);
-  $('board-state').textContent = dirty ? 'Edited, not run yet' : 'Matches last run';
-  $('run-draft').classList.toggle('primary', true);
+  host.onclick = e => {
+    const b = e.target.closest('button[data-f]'); if (!b) return;
+    state.draft[b.dataset.f] = +b.dataset.i === 0 ? sc.healthy[b.dataset.f] : sc.failing[b.dataset.f]; renderBoard();
+  };
+  const dirty = state.last && sc.flags.some(k => state.draft[k] !== state.last.flags[k]);
+  $('board-state').textContent = dirty ? 'Edited, run to see the result' : state.last ? 'Matches the last run' : '';
 }
-$('flag-board').addEventListener('click', e => {
-  const b = e.target.closest('button[data-flag]');
-  if (!b || !state.draft) return;
-  const k = b.dataset.flag, opts = OPTS[k];
-  state.draft[k] = opts.find(o => String(o) === b.dataset.val);
-  renderBoard();
-});
-
-function renderChain(r) {
-  const f = r.snapshot.flags, o = r.observed;
-  const rows = [
-    ['checkout_v2', fmt(f.checkout_v2), f.checkout_v2 === true],
-    ['payment_route', f.payment_route, f.payment_route === 'beta'],
-    ['fraud_guard', fmt(f.fraud_guard), f.fraud_guard === false]
-  ];
-  const all = rows.every(x => x[2]);
-  $('chain').innerHTML = rows.map((x, i) => `<li class="${x[2] ? 'hit' : ''}"${stagger(i)}><span>${x[0]}</span><em>${esc(x[1])}</em></li>`).join('')
-    + `<li class="${o.ok ? 'ok' : 'hit'}"${stagger(3)}><span>${all ? 'All three conditions met' : 'Not all conditions met'}</span><em>${esc(o.code)}</em></li>`;
-}
-
-/* ---------- Main render ---------- */
-function sourceLabel(s) { return s === 'fixture' ? 'Sample incident (synthetic)' : s === 'manual-test' ? 'Manual test on the sample app' : s === 'flagsmith-selfhosted' ? 'Self-hosted Flagsmith' : s === 'approved-local-fixture' ? 'Sample app after an approved repair' : s; }
-function render(r) {
-  const prev = state.last;
-  state.last = r; state.draft = {...r.snapshot.flags};
-  const s = r.snapshot, o = r.observed;
-  $('case-source').textContent = sourceLabel(s.source);
-  $('case-line').textContent = 'Identity ' + s.identity + ' · captured ' + new Date(s.captured_at).toLocaleString();
-  const v = $('verdict'), next = o.ok ? 'pass' : 'fail';
-  if (!prev || prev.observed.code !== o.code || v.dataset.state !== next) { v.classList.remove('flip'); void v.offsetWidth; v.classList.add('flip'); }
-  v.dataset.state = next;
-  $('verdict-word').textContent = o.ok ? 'Healthy' : 'Failing';
-  $('verdict-code').textContent = o.code;
-  $('result-msg').textContent = o.message;
-  $('latency').textContent = o.latency_ms + ' ms';
-  renderBoard(); renderChain(r);
-  countTo($('m-runs'), r.trials.length);
-  countTo($('m-size'), r.minimal_failure_sets.length ? r.minimal_failure_sets[0].length : 0);
-  countTo($('m-fixes'), r.repair_candidates.filter(x => x.resolved).length);
-  countTo($('m-repro'), r.reproduced ? 3 : 0, ' of 3');
-  renderReplayFlags(s.flags);
-  $('replay-drop').innerHTML = '<span class="drop-hint">Drop a flag here</span>';
-
-  const a = r.root_cause_diff || {}, cmp = a.comparison || {};
-  $('root-diff').innerHTML = (cmp.differences || []).map(d => `<div class="tr${d.changed ? ' changed' : ''}"><span>${esc(d.flag)}</span><span>${esc(fmt(d.healthy))}</span><span class="${d.changed ? 'f' : ''}">${esc(fmt(d.failing))}</span></div>`).join('');
-  $('diff-summary').textContent = (cmp.changed_count || 0) + ' flags differ · healthy ' + ((cmp.healthy_result || {}).code || '?') + ' · captured ' + ((cmp.failing_result || {}).code || '?');
-  const mins = a.minimum_repairs || [];
-  $('verified-repairs').innerHTML = mins.length
-    ? mins.map((f, i) => `<div class="fix"${stagger(i)}><small>Verified repair ${i + 1}</small><p>${f.changes.map(x => esc(x.flag) + ': ' + esc(fmt(x.from)) + ' → ' + esc(fmt(x.to))).join(', ')}</p><div class="res">Retested: ${esc(f.verified_result.code)}</div></div>`).join('')
-    : `<p class="note">No repair to verify: ${esc(a.status || 'nothing is failing')}.</p>`;
-
-  $('matrix-grid').innerHTML = r.trials.map((t, i) => {
-    const label = t.changes.length ? t.changes.map(c => SHORT[c] || c).join(' + ') : 'baseline';
-    return `<div class="cell ${t.failed ? 'fail' : 'pass'}"${stagger(i)}><span class="ix">#${String(i + 1).padStart(2, '0')}</span><span class="ch">${esc(label)}</span><span class="rs">${esc(t.code)}</span></div>`;
-  }).join('');
-  $('matrix-count').textContent = r.trials.length + ' runs · ' + r.trials.filter(t => t.failed).length + ' fail';
-  $('minimal-list').innerHTML = r.minimal_failure_sets.length
-    ? r.minimal_failure_sets.map(set => set.map(n => `<span class="chip fail">${esc(n)} = ${esc(fmt(s.flags[n]))}</span>`).join('')).join('')
-    : '<span class="note">Nothing fails with these flags.</span>';
-  $('repairs').innerHTML = r.repair_candidates.map((x, i) => `<div class="line"${stagger(i)}><strong class="${x.resolved ? 'ok' : 'bad'}">${x.resolved ? 'Fixes it' : 'Still fails'}</strong><span>${esc(x.change)}: ${esc(fmt(x.from))} → ${esc(fmt(x.to))} gives ${esc(x.code)}</span></div>`).join('');
-
-  $('receipt-meta').innerHTML = [['Source', sourceLabel(s.source)], ['Identity', s.identity], ['Captured', s.captured_at], ['Reproduced', r.reproduced ? 'yes, 3 of 3' : 'no'], ['Flags captured', Object.keys(s.flags).length], ['Trial runs', r.runs]]
-    .map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd></div>`).join('');
-  $('json-view').textContent = JSON.stringify(r, null, 2);
-}
-
-/* ---------- Replay ---------- */
-function renderReplayFlags(flags) {
-  $('replay-flags').replaceChildren(...Object.entries(flags).map(([key, value]) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip'; b.draggable = true; b.textContent = key + ': ' + fmt(value);
-    b.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', key); e.dataTransfer.effectAllowed = 'copy'; });
-    b.addEventListener('click', () => replayBaselineFlag(key));
-    return b;
-  }));
-}
-function replayBaselineFlag(key) {
-  const r = state.last;
-  if (!r || !Object.hasOwn(r.snapshot.flags, key)) return;
-  const from = r.snapshot.flags[key], to = r.baseline[key];
-  if (from === to) { $('replay-drop').innerHTML = `<div class="before-after"><span>${esc(key)} already matches the healthy baseline. Try another flag.</span></div>`; return; }
-  const flags = {...r.snapshot.flags, [key]: to};
-  const trial = r.trials.find(c => Object.keys(flags).every(n => c.flags[n] === flags[n]));
-  if (!trial) { $('replay-drop').innerHTML = '<div class="before-after"><span>No recorded run for that combination.</span></div>'; return; }
-  $('replay-drop').innerHTML = `<div class="before-after"><span>${esc(key)}: ${esc(fmt(from))} → ${esc(fmt(to))}</span><span class="big ${trial.failed ? 'fail' : 'pass'}">${esc(trial.code)}</span><span>${trial.failed ? 'still fails' : 'recovers'}</span></div>`;
-}
-const drop = $('replay-drop');
-drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); replayBaselineFlag(e.dataTransfer.getData('text/plain')); });
-
-/* ---------- Actions ---------- */
 async function runDraft() {
-  const r = await api('capture-custom', 'POST', {flags: state.draft});
-  render(r.analysis); notify('Ran the checkout test: ' + r.analysis.observed.code);
+  const r = await api('scenarios/' + state.sc.id + '/run', 'POST', {flags: state.draft});
+  state.last = r; renderBoard(); renderResult(true);
 }
-async function capture(which) {
-  const r = await api('capture-' + which, 'POST');
-  render(r.analysis);
-  notify(which === 'live' ? 'Captured live flag values from Flagsmith.' : 'Loaded the incident.');
-}
-async function runProof() {
-  const r = await api('proof');
-  const ok = r.status === 'sample_verified';
-  $('proof-status').textContent = ok ? 'Sample verified' : 'Inconclusive';
-  $('proof-status').className = 'tag ' + (ok ? 'ok' : 'bad');
-  $('proof-checks').innerHTML = r.checks.map((c, i) => `<div class="line"${stagger(i)}><strong class="${c.passed ? 'ok' : 'bad'}">${c.passed ? 'Pass' : 'Fail'} · ${esc(c.name.replaceAll('_', ' '))}</strong><span>${esc(c.detail)}</span></div>`).join('');
-  $('proof-witnesses').innerHTML = r.minimal_witnesses.map((w, i) => `<div class="line"${stagger(i)}><strong>${esc(w.signature.join(' + '))}</strong><span>${esc(w.removals.map(x => x.removed + ': ' + (x.passes ? 'healed' : 'still failing')).join(' · '))}</span></div>`).join('') || '<p class="note">No removal tests were established.</p>';
-  $('proof-controls').innerHTML = r.negative_controls.map((c, i) => `<div class="line"${stagger(i)}><strong>${esc(c.flag)}</strong><span>Reverted on its own: failure ${c.failure_persists ? 'still reproduced' : 'disappeared'}</span></div>`).join('')
-    + r.verified_repairs.map((x, i) => `<div class="line"${stagger(i + 3)}><strong class="${x.passed ? 'ok' : 'bad'}">Repair: ${esc(x.changes.map(c => c.flag).join(', '))}</strong><span>${x.passed ? 'Retest passed' : 'Retest failed'}</span></div>`).join('');
-  $('proof-scope').textContent = r.scope + ' · Receipt ' + r.fingerprint + ' · Source ' + r.source;
-  notify('Proof checks finished: ' + (ok ? 'verified on the sample' : 'inconclusive'), !ok);
-}
-async function runExternal() {
-  const r = await api('external-proof');
-  const rows = [
-    ['Status', r.status], ['Configurations', r.configuration_count + ', three runs each'], ['Process runs', r.process_executions],
-    ['Smallest failing set', r.minimal_failure_signatures.map(x => x.join(' + ')).join(' | ') || 'none'], ['Receipt hash', r.receipt_sha256]
-  ];
-  $('external-summary').innerHTML = rows.map((x, i) => `<div class="line"${stagger(i)}><strong>${esc(x[0])}</strong><span>${esc(x[1])}</span></div>`).join('')
-    + r.minimum_repairs.map((m, i) => `<div class="line"${stagger(i + 5)}><strong class="ok">Verified repair</strong><span>${esc(m.changes.map(c => c.flag + ': ' + fmt(c.from) + ' → ' + fmt(c.to)).join(', '))} gives ${esc(m.result)}</span></div>`).join('');
-  $('external-raw').textContent = JSON.stringify({receipt_sha256: r.receipt_sha256, witnesses: r.minimality_witnesses, repairs: r.minimum_repairs, limitations: r.limitations}, null, 2);
-  notify('External test run complete: ' + r.status);
-}
-async function investigateAgent() {
-  const r = await api('agent-investigate');
-  const opts = r.verified_repair_options || [];
-  $('agent-output').innerHTML = [`<div class="line"${stagger(0)}><strong>${esc(r.status)}</strong><span>${esc(r.observed.code)}: ${esc(r.observed.message)}</span></div>`]
-    .concat(opts.map((o, i) => `<div class="line"${stagger(i + 1)}><strong class="ok">Verified option ${i + 1}</strong><span>${esc(o.changes.map(c => c.flag + ': ' + fmt(c.from) + ' → ' + fmt(c.to)).join(', '))} gives ${esc(o.verified_result.code)}</span></div>`)).join('')
-    + `<details class="raw"><summary>Full trace</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>`;
-  notify('Investigation complete. Nothing was changed.');
-}
-async function askModel() {
-  const r = await api('agent-model');
-  $('agent-output').innerHTML = `<div class="line"><strong>Local model: ${esc(r.model || 'response')}</strong><span>${esc(r.explanation || r.recommendation || JSON.stringify(r))}</span></div><details class="raw"><summary>Full response</summary><pre>${esc(JSON.stringify(r, null, 2))}</pre></details>`;
-  notify('Local model answered. Nothing was changed.');
-}
-function syncGate() {
-  const steps = {plan: !!state.plan, approve: state.approved, apply: false};
-  document.querySelectorAll('#gate li').forEach(li => {
-    const k = li.dataset.step, done = steps[k];
-    const now = !done && (k === 'plan' || (k === 'approve' && state.plan) || (k === 'apply' && state.approved));
-    li.className = done ? 'done' : now ? 'now' : '';
-  });
-  $('agent-approve').disabled = !state.plan || state.approved;
-  $('agent-apply').disabled = !state.approved;
-}
-async function generatePlan() {
-  const r = await api('agent-plan', 'POST', {live: $('agent-live').checked});
-  state.plan = r; state.approved = false;
-  $('agent-plan-title').textContent = 'Proposed: ' + r.flag + ' = ' + fmt(r.new_value);
-  $('agent-plan-detail').innerHTML = [['Mode', r.live ? 'Live Flagsmith' : 'Local fixture'], ['Change', fmt(r.old_value) + ' → ' + fmt(r.new_value)], ['Identity', r.identity], ['Command', r.proposed_command], ['Risk', r.risk]]
-    .map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(typeof x[1] === 'string' ? x[1] : JSON.stringify(x[1]))}</dd></div>`).join('');
-  $('agent-result').textContent = 'Plan generated. Not approved. Nothing has changed.';
-}
-async function approvePlan() {
-  if (!state.plan) throw Error('Generate a plan first');
-  state.plan = await api('agent-approve', 'POST', {plan_id: state.plan.plan_id}); state.approved = true;
-  $('agent-result').textContent = 'Plan approved. Nothing changes until you apply it.';
-}
-async function applyPlan() {
-  if (!state.approved) throw Error('Approve the plan first');
-  const r = await api('agent-apply', 'POST', {plan_id: state.plan.plan_id});
-  state.plan = null; state.approved = false;
-  render(await api('investigate'));
-  $('agent-plan-title').textContent = 'Applied';
-  $('agent-result').textContent = 'Applied in ' + r.mode + '. Retest: ' + r.verification_result.code + (r.verified ? ' (verified)' : ' (not verified)');
-  notify('Applied and retested: ' + r.verification_result.code, !r.verified);
-}
-async function loadHistory() {
-  try {
-    const h = await api('history');
-    $('history').innerHTML = h.captures.length ? h.captures.map((c, i) => `<div class="line"${stagger(i)}><strong>#${c.id} · ${esc(sourceLabel(c.source))}</strong><span>${esc(new Date(c.captured_at * 1000).toLocaleString())} · ${esc(c.identity)} <button class="btn small" data-load="${c.id}" type="button">Run these flags again</button></span></div>`).join('') : '<p class="note">No saved cases yet. Run a test and it appears here.</p>';
-  } catch (e) { $('history').innerHTML = '<p class="note">History unavailable: ' + esc(e.message) + '</p>'; }
-}
-$('history').addEventListener('click', e => {
-  const b = e.target.closest('button[data-load]');
-  if (b) busy(b, async () => { const snap = await api('history/' + b.dataset.load); state.draft = {...snap.flags}; await runDraft(); navigate('overview'); });
-});
-
-/* ---------- Connect ---------- */
-function renderConnect() {
-  const h = state.health || {};
-  $('connect-status').innerHTML = [['Rootnote server', h.ok ? 'reachable' : 'not reachable'], ['Version', h.version || 'unknown'], ['Flagsmith environment key', h.live_configured ? 'set on the server' : 'not set'], ['Writes to Flagsmith', h.live_writes_enabled ? 'enabled on the server' : 'disabled (read-only)']]
-    .map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd></div>`).join('');
-  $('conn-dot').classList.toggle('on', !!h.live_configured);
-  $('conn-text').textContent = h.live_configured ? 'Flagsmith key set' : 'Sample mode';
-  $('agent-live').disabled = !h.live_writes_enabled;
+function renderResult() {
+  const host = $('result'); if (!host) return;
+  const r = state.last;
+  if (!r) { host.innerHTML = '<p class="note">Running the test with the failing settings.</p>'; return; }
+  $('r-tag').textContent = r.valid ? (r.ok ? 'Passing' : 'Failing') : 'Test error'; $('r-tag').className = 'tag ' + (r.valid && r.ok ? 'ok' : 'bad');
+  host.innerHTML = `<div class="result"><div class="rcode ${r.ok ? 'ok' : 'bad'}">${esc(r.code)}</div><p class="rmsg">${esc(r.message || 'The test returned no message.')}</p>
+    <div class="chips" style="display:flex;gap:6px;flex-wrap:wrap">${state.sc.flags.map(k => `<span class="chip">${esc(k)}=${esc(fmt(r.flags[k]))}</span>`).join('')}</div>
+    <p class="note">Ran just now with <code>${esc(state.sc.command.join(' '))}</code></p></div>`;
 }
 
-/* ---------- Navigation, theme ---------- */
-const PAGES = ['overview','replay','diff','matrix','proof','adapter','agent','receipt','connect'];
-function navigate(page, fromHash) {
-  if (!PAGES.includes(page)) page = 'overview';
-  document.querySelectorAll('.page').forEach(e => e.classList.toggle('hidden', e.id !== page));
-  document.querySelectorAll('.step').forEach(e => {
-    const on = e.dataset.page === page;
-    if (on) { e.setAttribute('aria-current', 'page'); e.scrollIntoView({inline:'center', block:'nearest'}); } else e.removeAttribute('aria-current');
-  });
-  if (!fromHash && location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
-  if (page === 'receipt') loadHistory();
-  window.scrollTo({top:0});
-}
-document.querySelectorAll('.step').forEach(e => e.addEventListener('click', () => navigate(e.dataset.page)));
-window.addEventListener('hashchange', () => navigate(location.hash.slice(1), true));
-
-function effectiveTheme() { const t = document.documentElement.dataset.theme; return t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
-function syncThemeLabel() { $('theme-label').textContent = effectiveTheme() === 'dark' ? 'Light' : 'Dark'; }
-$('theme-toggle').addEventListener('click', () => {
-  const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem('rootnote-theme', next); } catch (_) {}
-  syncThemeLabel();
-});
-try { const t = localStorage.getItem('rootnote-theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
-syncThemeLabel();
-
-/* ---------- Wire up ---------- */
-$('run-draft').onclick = e => busy(e.currentTarget, runDraft);
-$('load-incident').onclick = e => busy(e.currentTarget, () => capture('demo'));
-$('load-healthy').onclick = async () => { const b = await api('baseline'); state.draft = {...b.flags}; renderBoard(); notify('Healthy baseline set. Press Run checkout test.'); };
-$('run-replay').onclick = e => busy(e.currentTarget, async () => {
-  const r = await api('investigate'); render(r);
-  $('replay-output').innerHTML = [['Status', r.reproduced ? 'Reproduced 3 of 3' : 'Did not reproduce'], ['Captured result', r.snapshot.observed_result.code], ['Replay result', r.observed.code], ['Flags', Object.entries(r.snapshot.flags).map(([k, v]) => k + '=' + fmt(v)).join(', ')]]
-    .map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd></div>`).join('');
-});
-$('run-analysis').onclick = e => busy(e.currentTarget, async () => { render(await api('investigate')); notify('Matrix recomputed from real test executions.'); });
-$('run-proof').onclick = e => busy(e.currentTarget, runProof);
-$('run-external').onclick = e => busy(e.currentTarget, runExternal);
-$('agent-investigate').onclick = e => busy(e.currentTarget, investigateAgent);
-$('agent-model').onclick = e => busy(e.currentTarget, askModel);
-$('agent-plan').onclick = e => busy(e.currentTarget, generatePlan);
-$('agent-approve').onclick = e => busy(e.currentTarget, approvePlan);
-$('agent-apply').onclick = e => busy(e.currentTarget, applyPlan);
-$('capture-live').onclick = e => busy(e.currentTarget, async () => {
-  try { await capture('live'); $('connect-result').textContent = 'Captured. Open the case to see the result.'; }
-  catch (err) { $('connect-result').textContent = 'Could not capture: ' + err.message; throw err; }
-});
-$('export-test').onclick = () => { location.href = '/api/regression-test'; };
-$('refresh-history').onclick = e => busy(e.currentTarget, loadHistory);
-async function copyText(btn, text) {
-  const old = btn.textContent;
-  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch (_) { btn.textContent = 'Copy failed'; }
-  setTimeout(() => { btn.textContent = old; }, 1600);
-}
-$('copy-json').onclick = e => copyText(e.currentTarget, JSON.stringify(state.last, null, 2));
-$('copy-setup').onclick = e => copyText(e.currentTarget, $('setup-code').textContent);
-$('download-report').onclick = () => {
-  const blob = new Blob([JSON.stringify(state.last, null, 2)], {type:'application/json'}), a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = 'rootnote-incident-report.json'; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+pages.reproduce = async tok => {
+  const sc = state.sc, view = $('view');
+  view.innerHTML = head('Reproduce it', 'Run the healthy settings and the failing settings three times each. A real bug fails the same way every time.') + '<div id="body"></div>';
+  const runs = {healthy: [], failing: []};
+  const work = (async () => { for (let i = 0; i < 3; i++) { runs.healthy.push(await api('scenarios/' + sc.id + '/run', 'POST', {flags: sc.healthy})); runs.failing.push(await api('scenarios/' + sc.id + '/run', 'POST', {flags: sc.failing})); } })();
+  try { await inBody('scan', 'Running six test runs', work, 900); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  const okH = runs.healthy.every(r => r.valid && r.ok), sameF = runs.failing.every(r => r.valid && !r.ok && r.code === runs.failing[0].code);
+  const col = (title, arr, flags) => `<div class="panel"><div class="ph2"><h2>${title}</h2><span class="tag ${arr[0].ok ? 'ok' : 'bad'}">${esc(arr[0].code)}</span></div>
+    <div class="dots">${arr.map(r => `<i class="${r.ok ? 'ok' : 'bad'}"></i>`).join('')}<span>${arr.filter(r => r.ok).length} passed, ${arr.filter(r => !r.ok).length} failed</span></div>
+    <p class="rmsg mt">${esc(arr[0].message)}</p><div class="row mt">${state.sc.flags.map(k => `<span class="chip">${esc(k)}=${esc(fmt(flags[k]))}</span>`).join('')}</div></div>`;
+  $('body').innerHTML = `<div class="panel sec" style="margin-bottom:16px"><div class="ph2"><h2>${okH && sameF ? 'Reproduced 3 of 3' : 'Not reproduced reliably'}</h2><button class="btn sm" id="again" type="button">Run again</button></div>
+    <p class="note">${okH && sameF ? 'The healthy settings pass every time and the failing settings fail with the same code every time, so this is a real, repeatable difference.' : 'The healthy settings should always pass and the failing settings should always fail the same way. They did not, so the test may depend on something other than these flags.'}</p></div>
+    <div class="grid2 sec">${col('Healthy settings', runs.healthy, sc.healthy)}${col('Failing settings', runs.failing, sc.failing)}</div>`;
+  $('again').onclick = () => navigate('reproduce');
 };
 
+pages.changed = async tok => {
+  const sc = state.sc, view = $('view');
+  view.innerHTML = head('What changed', 'The flags that differ between the working and broken settings, and the smallest set that is enough to break it.') + '<div id="body"></div>';
+  let a; try { a = await inBody('diff', 'Comparing settings', analysis(), 800); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  const sigs = a.minimal_failure_signatures;
+  $('body').innerHTML = failBanner(a) + `<div class="grid2 sec"><div class="panel"><div class="ph2"><h2>Healthy against failing</h2><span class="tag">${a.changed_flags.length} of ${sc.flags.length} differ</span></div><div class="scroll"><table class="tbl"><thead><tr><th>Flag</th><th>Healthy</th><th>Failing</th></tr></thead><tbody>${sc.flags.map(k => { const d = sc.healthy[k] !== sc.failing[k]; return `<tr class="${d ? 'diff' : ''}"><td>${esc(k)}</td><td>${esc(fmt(sc.healthy[k]))}</td><td class="${d ? 'f' : ''}">${esc(fmt(sc.failing[k]))}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div class="panel"><div class="ph2"><h2>Smallest cause${sigs.length > 1 ? 's' : ''}</h2></div>
+    ${sigs.length ? sigs.map(s => `<div class="row" style="margin-bottom:8px">${chips(s, 'fail')}</div>`).join('') + `<p class="note">${sigs.length > 1 ? 'Each of these sets is enough to cause the failure on its own. Fixing one is not enough; you need to break all of them.' : sigs[0].length === 1 ? 'A single flag is enough to cause the failure.' : 'All of these flags must be changed together. Changing any one alone does not break it.'}</p>` : '<p class="note">No combination reproduced the failure.</p>'}
+    </div></div>
+    <div class="panel sec"><div class="ph2"><h2>Remove one flag at a time</h2></div><div class="lines">${a.minimality_witnesses.map((w, wi) => w.removals.map((r, i) => `<div class="line"${stagger(i + wi)}><span class="mk ${r.heals ? 'ok' : 'bad'}">${r.heals ? ICON.ok : ICON.bad}</span><div><b>Without ${esc(r.flag)}</b><span class="d">${r.heals ? 'The test passes again, so ' + esc(r.flag) + ' is necessary.' : 'It still fails, so this set is not minimal.'}</span></div></div>`).join('')).join('') || '<p class="note">Nothing to test.</p>'}</div></div>`;
+};
+
+pages.combos = async tok => {
+  const view = $('view');
+  view.innerHTML = head('All combinations', 'Each dot is one way of mixing the changed flags, from none changed on the left to all changed on the right. Red failed, green passed.') + '<div id="body"></div>';
+  let a; try { a = await inBody('lattice', 'Building the graph', analysis(), 1100); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  $('body').innerHTML = failBanner(a) + `<div class="panel sec"><div class="ph2"><h2>Combination graph</h2><span class="tag">${a.configuration_count} tested</span></div><div id="lat"></div>
+    <div class="row mt" style="gap:16px;font-size:12px;color:var(--muted)"><span><i class="sw" style="background:var(--pass)"></i>Passes</span><span><i class="sw" style="background:var(--fail)"></i>Fails</span><span><i class="sw" style="background:var(--accent)"></i>Orange line: adding this flag tips it over</span></div>
+    <div class="sel-info" id="sel">Hover or focus a dot to see its settings and result.</div></div>
+    <div class="grid2 sec"><div class="panel"><div class="ph2"><h2>Failures by flags changed</h2></div><div id="bars"></div></div>
+    <div class="panel"><div class="ph2"><h2>Every run</h2><span class="note">${a.trials.length} rows</span></div><div class="scroll" style="max-height:300px;overflow:auto"><table class="tbl"><thead><tr><th>Changed</th><th>Result</th></tr></thead><tbody>${a.trials.map(t => `<tr><td>${esc(t.changes.join(' + ') || 'none (healthy)')}</td><td style="color:${t.failed ? 'var(--fail)' : 'var(--pass)'}">${esc(t.result)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+  RN.drawLattice($('lat'), a, {onSelect: (t, m) => { if (!t) return; $('sel').innerHTML = `<b>${esc(t.changes.join(' + ') || 'Healthy settings')}</b> gave <b>${esc(t.result)}</b>${t.stable ? '' : ' (unsteady)'}`; }});
+  RN.drawBars($('bars'), a);
+};
+
+pages.verify = async tok => {
+  const view = $('view');
+  view.innerHTML = head('Double-check', 'Rootnote tries to prove itself wrong. Every check below is read from the real runs, not assumed.') + '<div id="body"></div>';
+  let a; try { a = await inBody('check', 'Checking the evidence', analysis(), 1100); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  const checks = [
+    ['The failure repeats', a.failing_result.stable && a.failing_result.ok === false, a.failing_result.stable ? 'Every repeat of the failing settings returned ' + a.failing_result.code + '.' : 'Repeat runs of the failing settings disagreed.'],
+    ['The healthy settings pass', a.healthy_result.stable && a.healthy_result.ok === true, a.healthy_result.ok === true ? 'Every repeat returned ' + a.healthy_result.code + '.' : 'The healthy settings did not pass.'],
+    ['Every combination gave a steady answer', a.trials.every(t => t.stable), a.trials.filter(t => !t.stable).length + ' of ' + a.trials.length + ' combinations were unsteady.'],
+    ['Each cause cannot be made smaller', a.minimality_witnesses.length > 0 && a.minimality_witnesses.every(w => w.minimality_checked), 'Removing any single flag from a cause made the test pass.'],
+    ['Each fix passes when retested', a.minimum_repairs.length > 0, a.minimum_repairs.length + ' fix' + (a.minimum_repairs.length === 1 ? '' : 'es') + ' retested by running the real test.']
+  ];
+  const all = a.status === 'verified_in_test_space';
+  $('body').innerHTML = `<div class="panel sec"><div class="ph2"><h2>${all ? 'Verified for these settings' : 'Inconclusive'}</h2><span class="tag ${all ? 'ok' : 'bad'}">${all ? 'Verified' : 'Needs attention'}</span></div>
+    <div class="lines">${checks.map((c, i) => `<div class="line"${stagger(i)}><span class="mk ${c[1] ? 'ok' : 'bad'}">${c[1] ? ICON.ok : ICON.bad}</span><div><b>${esc(c[0])}</b><span class="d">${esc(c[2])}</span></div></div>`).join('')}</div></div>
+    <div class="panel sec"><div class="ph2"><h2>What this does not prove</h2></div><ul class="note" style="margin:0;padding-left:18px;display:grid;gap:6px">${a.limitations.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="note mt">Fingerprint of this run: <code>${esc(a.receipt_sha256.slice(0, 16))}</code></p></div>`;
+};
+
+function flagCommand(c) {
+  if (typeof c.to === 'boolean') return `flagsmith flag update ${c.flag} ${c.to ? '--enable' : '--disable'} --no-input --json`;
+  return `# Set ${c.flag} to ${c.to} in your flag manager`;
+}
+pages.fix = async tok => {
+  const sc = state.sc, view = $('view');
+  view.innerHTML = head('Fix it', 'Every repair below was retested by running your real test with the change applied.') + '<div id="body"></div>';
+  let a; try { a = await inBody('terminal', 'Retesting every repair', analysis(), 1000); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  $('body').innerHTML = failBanner(a) + `<div class="panel sec"><div class="ph2"><h2>${a.minimum_repairs.length} verified fix${a.minimum_repairs.length === 1 ? '' : 'es'}</h2><a class="btn sm" id="dl-test" href="/api/scenarios/${esc(sc.id)}/regression-test">Download regression test</a></div>
+    ${a.minimum_repairs.map((r, i) => `<div class="fixcard" style="--i:${i}"><h3>${r.changes.map(c => esc(c.flag) + ': ' + esc(fmt(c.from)) + ' to ' + esc(fmt(c.to))).join(' and ')}</h3>
+      <span class="chip pass">Retest: ${esc(r.result)}</span>
+      <code class="cmd">${r.changes.map(c => esc(flagCommand(c))).join('\n')}</code>
+      <div class="row"><button class="btn sm" data-copy="${i}" type="button">Copy command</button><button class="btn sm" data-retest="${i}" type="button">Retest now</button></div><div class="retest" id="rt-${i}"></div></div>`).join('') || '<p class="note">No repair was found. The failure may need a change outside these flags.</p>'}
+    <p class="note mt">Commands are suggestions and are never run for you. The regression test starts your command for the failing, healthy and repaired settings and fails if any of them changes.</p></div>`;
+  $('body').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => RN.copy(b, a.minimum_repairs[+b.dataset.copy].changes.map(flagCommand).join('\n')));
+  $('body').querySelectorAll('[data-retest]').forEach(b => b.onclick = () => busy(b, async () => {
+    const i = +b.dataset.retest, r = await api('scenarios/' + sc.id + '/run', 'POST', {flags: a.minimum_repairs[i].flags});
+    $('rt-' + i).innerHTML = `<span style="color:${r.ok ? 'var(--pass)' : 'var(--fail)'}">Just ran: ${esc(r.code)}</span> <span class="muted">${esc(r.message)}</span>`;
+  }));
+};
+
+/* Your tests: list, add, delete */
+const EXAMPLES = {
+  wrap: {name: 'My pytest suite', description: 'Wraps an existing test command', command: 'python3 scenarios/apps/rootnote_wrap.py -- pytest -x tests/test_checkout.py', flags: [['new_checkout', 'off', 'on'], ['payment_route', 'stable', 'beta']]},
+  json: {name: 'My service smoke test', description: 'A script that prints one JSON line', command: 'python3 my_check.py', flags: [['feature_a', 'off', 'on'], ['feature_b', 'off', 'on'], ['timeout_ms', '500', '50']]}
+};
+pages.scenarios = async tok => {
+  const view = $('view'), h = state.health;
+  view.innerHTML = head('Your tests', 'A scenario is an app, a test command and the flags that matter. Pick one of ours or add your own, then every page investigates it.') +
+    `<div class="panel sec"><div class="ph2"><h2>Scenarios</h2><span class="note">${state.scenarios.length} available</span></div><div id="scn-list"></div></div>
+     <div class="panel sec"><div class="ph2"><h2>Add your own</h2><div class="row"><button class="btn sm" data-ex="wrap" type="button">Example: wrap pytest</button><button class="btn sm" data-ex="json" type="button">Example: JSON script</button></div></div>
+     ${h.custom_commands ? `<form id="scn-form" novalidate>
+       <div class="fld"><span>Name</span><input type="text" id="f-name" maxlength="80" placeholder="Checkout returns 502"></div>
+       <div class="fld"><span>What goes wrong (optional)</span><input type="text" id="f-desc" maxlength="300"></div>
+       <div class="fld"><span>Test command</span><input type="text" class="mono-in" id="f-cmd" placeholder="pytest -x tests/test_checkout.py"><span class="note">Runs from the Rootnote folder, once per combination. It must print one JSON line like {"ok": false, "code": "502"}, or be wrapped so exit code 0 means pass. It reads flags from the ROOTNOTE_FLAGS_JSON environment variable.</span></div>
+       <div class="fld"><span>Flags (up to 8)</span><div class="frows" id="f-flags"><div class="frm head"><span>Name</span><span>Healthy value</span><span>Failing value</span><span></span></div></div><div class="row"><button class="btn sm" id="add-flag" type="button">Add a flag</button></div></div>
+       <div class="row"><button class="btn primary" id="save-scn" type="submit">Save and investigate</button></div><p class="err" id="f-err" role="alert"></p></form>` : '<p class="note">Adding commands is switched off on this server. Set <code>ROOTNOTE_ALLOW_CUSTOM=1</code> to turn it on. Only do this on a server you trust, because the command runs on that machine.</p>'}</div>`;
+  renderScenarioList();
+  if (!h.custom_commands) return;
+  const rows = $('f-flags');
+  const addRow = (n = '', hv = '', fv = '') => { const d = document.createElement('div'); d.className = 'frm'; d.innerHTML = `<input type="text" class="mono-in" placeholder="flag_name" value="${esc(n)}" aria-label="Flag name"><input type="text" class="mono-in" placeholder="off" value="${esc(hv)}" aria-label="Healthy value"><input type="text" class="mono-in" placeholder="on" value="${esc(fv)}" aria-label="Failing value"><button class="btn quiet sm" type="button" aria-label="Remove flag">Remove</button>`; d.querySelector('button').onclick = () => d.remove(); rows.appendChild(d); };
+  addRow(); addRow();
+  $('add-flag').onclick = () => { if (rows.querySelectorAll('.frm:not(.head)').length < 8) addRow(); else toast('Eight flags is the limit.', true); };
+  view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { const x = EXAMPLES[b.dataset.ex]; $('f-name').value = x.name; $('f-desc').value = x.description; $('f-cmd').value = x.command; rows.querySelectorAll('.frm:not(.head)').forEach(r => r.remove()); x.flags.forEach(f => addRow(...f)); });
+  $('scn-form').onsubmit = ev => { ev.preventDefault(); busy($('save-scn'), async () => {
+    $('f-err').textContent = '';
+    const flags = [...rows.querySelectorAll('.frm:not(.head)')].map(r => { const i = r.querySelectorAll('input'); return {name: i[0].value, healthy: i[1].value, failing: i[2].value}; }).filter(f => f.name.trim());
+    try {
+      const saved = await api('scenarios', 'POST', {name: $('f-name').value, description: $('f-desc').value, command: $('f-cmd').value, flags});
+      state.cache[saved.id] && delete state.cache[saved.id];
+      await loadScenarios(saved.id); toast('Saved. Running every combination now.'); navigate('overview');
+    } catch (e) { $('f-err').textContent = e.message; throw e; }
+  }); };
+};
+function renderScenarioList() {
+  $('scn-list').innerHTML = state.scenarios.map(s => `<div class="scn${s.id === state.sc.id ? ' cur' : ''}"><h3>${esc(s.name)} <span class="tag">${s.builtin ? 'Built in' : 'Yours'}</span></h3>
+    <div class="row"><button class="btn sm" data-use="${esc(s.id)}" type="button">Investigate</button>${s.builtin ? '' : `<button class="btn quiet sm" data-del="${esc(s.id)}" type="button">Delete</button>`}</div>
+    <p class="note" style="grid-column:1/-1">${esc(s.description)}</p><div class="meta">${s.flags.length} flags, ${s.combinations} combinations · ${esc(s.command.join(' '))}</div></div>`).join('');
+  $('scn-list').onclick = e => {
+    const u = e.target.closest('[data-use]'), d = e.target.closest('[data-del]');
+    if (u) { selectScenario(u.dataset.use, true); navigate('overview'); }
+    if (d) busy(d, async () => { await api('scenarios/' + d.dataset.del + '/delete', 'POST', {}); delete state.cache[d.dataset.del]; await loadScenarios(state.scenarios.find(s => s.id !== d.dataset.del)?.id); toast('Deleted.'); renderScenarioList(); });
+  };
+}
+
+pages.flagsmith = async tok => {
+  const h = state.health, sc = state.sc, view = $('view');
+  view.innerHTML = head('Flagsmith', 'Use real flag values from a self-hosted Flagsmith. Compare a customer who works with one who does not, and Rootnote finds the flags responsible.') +
+    `<div class="grid2 sec"><div class="panel"><div class="ph2"><h2>Compare two customers</h2></div>
+      <form id="fs-form"><div class="fld"><span>Customer that works (identity)</span><input type="text" id="fs-h" placeholder="customer-healthy-42"></div>
+      <div class="fld"><span>Customer that fails (identity)</span><input type="text" id="fs-f" placeholder="customer-failing-17"></div>
+      <p class="note">Uses the scenario <b>${esc(sc.name)}</b>. Rootnote reads each customer's flag values from Flagsmith (read only), then runs your test on both sets of values.</p>
+      <div class="row mt"><button class="btn primary" id="fs-run" type="submit">Compare in Flagsmith</button></div></form><p class="err" id="fs-err" role="alert"></p></div>
+    <div class="panel"><div class="ph2"><h2>Connection</h2><span class="tag ${h.live_configured ? 'ok' : ''}">${h.live_configured ? 'Key set' : 'Not set up'}</span></div>
+      <dl class="stats" style="grid-template-columns:1fr;margin-bottom:12px"><div class="stat" style="padding:10px 14px"><dt>Environment key</dt><dd style="font-size:15px;font-family:var(--sans);font-weight:500">${h.live_configured ? 'Set on this server' : 'Not set'}</dd></div><div class="stat" style="padding:10px 14px"><dt>Writes to Flagsmith</dt><dd style="font-size:15px;font-family:var(--sans);font-weight:500">${h.live_writes_enabled ? 'Enabled' : 'Off, read only'}</dd></div></dl>
+      <div class="code"><button class="btn sm copy" id="copy-fs" type="button">Copy</button><pre id="fs-cmd">docker run -p 8000:8000 flagsmith/flagsmith:latest
+export FLAGSMITH_API_BASE=http://localhost:8000/api/v1
+export FLAGSMITH_ENVIRONMENT_KEY=&lt;client-side key&gt;
+python3 server.py</pre></div>
+      <p class="note mt">Hosting guide: <a href="https://docs.flagsmith.com/deployment-self-hosting/hosting-guides/docker" target="_blank" rel="noreferrer">docs.flagsmith.com</a></p></div></div>
+    <div id="fs-out"></div>`;
+  $('copy-fs').onclick = e => RN.copy(e.currentTarget, $('fs-cmd').textContent);
+  $('fs-form').onsubmit = ev => { ev.preventDefault(); busy($('fs-run'), async () => {
+    $('fs-err').textContent = '';
+    const out = $('fs-out'); out.innerHTML = '';
+    try {
+      const p = api('scenarios/' + sc.id + '/analyze', 'POST', {healthy_identity: $('fs-h').value, failing_identity: $('fs-f').value});
+      out.innerHTML = '<div class="panel" id="fs-body"></div>';
+      const a = await RN.withLoader($('fs-body'), 'plug', 'Reading flags from Flagsmith', p, 1000);
+      $('fs-body').innerHTML = `<div class="ph2"><h2>Result for these two customers</h2><span class="tag ${a.status === 'verified_in_test_space' ? 'ok' : 'bad'}">${a.status === 'verified_in_test_space' ? 'Verified' : 'Inconclusive'}</span></div>
+        <div class="row" style="margin-bottom:10px">${a.minimal_failure_signatures.map(s => chips(s, 'fail')).join('') || '<span class="note">No cause found</span>'}</div>
+        <p class="note">Changed flags: ${esc(a.changed_flags.join(', ') || 'none')} · ${a.configuration_count} combinations · fixes: ${a.minimum_repairs.map(r => r.changes.map(c => c.flag + ' to ' + fmt(c.to)).join(' and ')).join('; ') || 'none'}</p><div id="fs-lat" class="mt"></div>`;
+      RN.drawLattice($('fs-lat'), a, {compact: true});
+    } catch (e) { out.innerHTML = ''; $('fs-err').textContent = e.message; throw e; }
+  }); };
+};
+
+pages.report = async tok => {
+  const sc = state.sc, view = $('view');
+  view.innerHTML = head('Report', 'Everything Rootnote found, ready to attach to a ticket or keep as evidence.') + '<div id="body"></div>';
+  let a; try { a = await inBody('check', 'Preparing the report', analysis(), 800); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e); return; }
+  if (tok !== token) return;
+  const summary = `Scenario: ${sc.name}\nStatus: ${a.status}\nSmallest cause: ${a.minimal_failure_signatures.map(s => s.join(' + ')).join(' | ') || 'none'}\nVerified fixes: ${a.minimum_repairs.map(r => r.changes.map(c => c.flag + ' ' + fmt(c.from) + ' to ' + fmt(c.to)).join(' and ')).join('; ') || 'none'}\nCombinations: ${a.configuration_count}, test runs: ${a.process_executions}\nFingerprint: ${a.receipt_sha256}`;
+  const json = JSON.stringify(a, null, 2);
+  $('body').innerHTML = `<div class="grid2 wide sec"><div class="panel"><div class="ph2"><h2>Summary</h2><div class="row"><button class="btn sm" id="cp-sum" type="button">Copy</button><button class="btn sm" id="dl-json" type="button">Download JSON</button></div></div><pre class="code" style="white-space:pre-wrap">${esc(summary)}</pre>
+    <p class="note mt">Share this on GitHub: <a href="${RN.REPO}/issues/new?template=bug.yml&title=${encodeURIComponent('Result: ' + sc.name)}&what=${encodeURIComponent(summary)}" target="_blank" rel="noreferrer">open a prefilled issue</a></p></div>
+    <div class="panel"><div class="ph2"><h2>Provenance</h2></div><div class="lines">${[['Scenario', sc.name], ['Command', sc.command.join(' ')], ['Repeats per combination', sc.repeats], ['Timeout per run', sc.timeout_seconds + ' s'], ['Fingerprint', a.receipt_sha256.slice(0, 20)]].map(x => `<div class="line" style="grid-template-columns:130px minmax(0,1fr)"><b style="font-weight:500;color:var(--muted)">${esc(x[0])}</b><span style="font:12.5px var(--mono);overflow-wrap:anywhere">${esc(x[1])}</span></div>`).join('')}</div></div></div>
+    <div class="panel sec"><div class="ph2"><h2>Full record</h2></div><pre class="code" style="max-height:380px;overflow:auto">${esc(json)}</pre></div>`;
+  $('cp-sum').onclick = e => RN.copy(e.currentTarget, summary);
+  $('dl-json').onclick = () => { const b = new Blob([json], {type: 'application/json'}), l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = 'rootnote-' + sc.id + '.json'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 2000); };
+};
+
+pages.contribute = async tok => {
+  const sc = state.sc, view = $('view');
+  const scnJson = JSON.stringify({schema_version: 1, name: sc.name, description: sc.description, command: sc.command, healthy: sc.healthy, failing: sc.failing}, null, 2);
+  const shareUrl = `${RN.REPO}/issues/new?template=scenario.yml&title=${encodeURIComponent('Scenario: ' + sc.name)}&scenario=${encodeURIComponent(scnJson)}`;
+  view.innerHTML = head('Contribute', 'Rootnote is open source. The most useful thing you can add is a new scenario, a real failure that involves more than one flag.') +
+    `<div class="cards3 sec"><a class="card" href="${shareUrl}" target="_blank" rel="noreferrer"><h3>Share this scenario</h3><p>Opens a GitHub issue with <b>${esc(sc.name)}</b> already filled in, so it can become a built-in example.</p><span class="more">Open on GitHub</span></a>
+      <a class="card" href="${RN.REPO}/issues/new?template=bug.yml" target="_blank" rel="noreferrer"><h3>Report a bug</h3><p>A wrong answer, a crash or a confusing screen. Tell us what you ran.</p><span class="more">Open an issue</span></a>
+      <a class="card" href="${RN.REPO}/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer"><h3>Send a pull request</h3><p>Read the short guide, then fork and open a pull request.</p><span class="more">Read the guide</span></a></div>
+    <div class="grid2 sec" style="margin-top:16px"><div class="panel"><div class="ph2"><h2>Run it locally</h2></div><div class="code"><button class="btn sm copy" id="cp-dev" type="button">Copy</button><pre id="dev">git clone ${RN.REPO}
+cd rootnote
+python3 server.py              # app on http://localhost:8765
+python3 -m unittest discover -s tests   # 58 tests</pre></div></div>
+      <div class="panel"><div class="ph2"><h2>Where things live</h2></div><div class="lines">${[['scenarios/', 'Add a JSON file and an example app here'], ['adapter.py', 'The engine that tests every combination'], ['scenarios.py', 'Loads, saves and runs scenarios'], ['web/', 'This interface']].map(x => `<div class="line" style="grid-template-columns:120px minmax(0,1fr)"><b style="font:500 12.5px var(--mono)">${x[0]}</b><span class="d">${x[1]}</span></div>`).join('')}</div></div></div>`;
+  $('cp-dev').onclick = e => RN.copy(e.currentTarget, $('dev').textContent.replace(/ +#.*$/gm, ''));
+};
+
+/* ---------- Navigation ---------- */
+const TITLES = {overview: 'Overview', reproduce: 'Reproduce', changed: 'What changed', combos: 'All combinations', verify: 'Double-check', fix: 'Fix it', scenarios: 'Your tests', flagsmith: 'Flagsmith', report: 'Report', contribute: 'Contribute'};
+async function navigate(page, fromHash) {
+  if (!pages[page]) page = 'overview';
+  state.page = page;
+  document.querySelectorAll('.nv').forEach(n => { if (n.dataset.page === page) { n.setAttribute('aria-current', 'page'); n.scrollIntoView({inline: 'center', block: 'nearest'}); } else n.removeAttribute('aria-current'); });
+  if (!fromHash && location.hash !== '#' + page) history.replaceState(null, '', location.pathname + location.search + '#' + page);
+  window.scrollTo({top: 0});
+  const tok = ++token;
+  try { await pages[page](tok); } catch (e) { if (tok === token) $('view').innerHTML = errBox(e); }
+}
+document.getElementById('side').addEventListener('click', e => { const b = e.target.closest('.nv'); if (b) navigate(b.dataset.page); });
+document.getElementById('view').addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) navigate(g.dataset.go); });
+window.addEventListener('hashchange', () => navigate(location.hash.slice(1), true));
+
 (async function init() {
-  navigate(location.hash.slice(1) || 'overview', true);
   try {
-    state.health = await api('health'); renderConnect();
-    render(await api('investigate'));
+    state.health = await api('health');
+    await loadScenarios();
   } catch (e) {
-    $('case-source').textContent = 'Server unreachable';
-    $('verdict-word').textContent = 'Offline';
-    notify('Cannot reach the Rootnote server: ' + e.message, true);
+    $('view').innerHTML = errBox(e, 'Start the server with: python3 server.py');
+    return;
   }
-  syncGate();
+  navigate(location.hash.slice(1) || 'overview', true);
 })();

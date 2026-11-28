@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "builtin": true,
+  "timeout_seconds": 5,
+  "repeats": 3,
+  "max_trials": 128,
+  "name": "Push notifications fail",
+  "description": "One culprit hidden among five flags. Rootnote should find exactly one.",
+  "command": [
+    "python3",
+    "-S",
+    "scenarios/apps/notify_app.py"
+  ],
+  "healthy": {
+    "push_v2": false,
+    "digest_batching": false,
+    "quiet_hours": false,
+    "sms_fallback": false,
+    "template_engine": "legacy"
+  },
+  "failing": {
+    "push_v2": true,
+    "digest_batching": true,
+    "quiet_hours": true,
+    "sms_fallback": true,
+    "template_engine": "v3"
+  },
+  "flag_notes": {
+    "push_v2": "New push payload format",
+    "digest_batching": "Group alerts into a digest",
+    "quiet_hours": "Hold alerts overnight",
+    "sms_fallback": "Text when push fails",
+    "template_engine": "Message template engine"
+  }
+}

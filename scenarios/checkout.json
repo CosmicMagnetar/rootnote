@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "builtin": true,
+  "timeout_seconds": 5,
+  "repeats": 3,
+  "max_trials": 128,
+  "name": "Checkout returns 502",
+  "description": "Three flags must line up for a beta payment path to reject orders. Retry is a bystander.",
+  "command": [
+    "python3",
+    "-S",
+    "adapters/sample_app.py"
+  ],
+  "healthy": {
+    "checkout_v2": false,
+    "payment_route": "stable",
+    "fraud_guard": true,
+    "retry_enabled": false
+  },
+  "failing": {
+    "checkout_v2": true,
+    "payment_route": "beta",
+    "fraud_guard": false,
+    "retry_enabled": true
+  },
+  "flag_notes": {
+    "checkout_v2": "New checkout flow",
+    "payment_route": "Which payment path takes the order",
+    "fraud_guard": "Screen the order before dispatch",
+    "retry_enabled": "Retry a rejected payment once"
+  }
+}

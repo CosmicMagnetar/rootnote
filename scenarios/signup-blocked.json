@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "builtin": true,
+  "timeout_seconds": 5,
+  "repeats": 3,
+  "max_trials": 128,
+  "name": "Signup blocked for real users",
+  "description": "Two independent causes. Fixing one is not enough, so the repair needs two changes.",
+  "command": [
+    "python3",
+    "-S",
+    "scenarios/apps/signup_app.py"
+  ],
+  "healthy": {
+    "new_onboarding": false,
+    "email_verification": "soft",
+    "bot_shield": false,
+    "rate_limit": 100
+  },
+  "failing": {
+    "new_onboarding": true,
+    "email_verification": "hard",
+    "bot_shield": true,
+    "rate_limit": 5
+  },
+  "flag_notes": {
+    "new_onboarding": "New onboarding flow",
+    "email_verification": "How strictly email is verified",
+    "bot_shield": "Block suspected bots",
+    "rate_limit": "Signups per minute per address"
+  }
+}
