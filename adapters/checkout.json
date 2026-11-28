@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "External checkout acceptance test",
+  "description": "Demo application test executed as a separate process using rootnote flag fixture environment",
+  "command": ["python3", "-S", "adapters/sample_app.py"],
+  "healthy": {"checkout_v2": false, "payment_route": "stable", "fraud_guard": true, "retry_enabled": false},
+  "failing": {"checkout_v2": true, "payment_route": "beta", "fraud_guard": false, "retry_enabled": true},
+  "timeout_seconds": 4,
+  "repeats": 3,
+  "max_trials": 128
+}

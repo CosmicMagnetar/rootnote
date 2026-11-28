@@ -1,0 +1,19 @@
+services:
+  rootnote:
+    build: .
+    restart: unless-stopped
+    environment:
+      ROOTNOTE_HOST: 0.0.0.0
+      PORT: 8765
+      ROOTNOTE_DB_PATH: /data/rootnote.db
+      ROOTNOTE_ACCESS_PASSWORD: ${ROOTNOTE_ACCESS_PASSWORD:?Set a strong access password in .env}
+      ROOTNOTE_ALLOW_LIVE_WRITES: '0'
+      FLAGSMITH_API_BASE: ${FLAGSMITH_API_BASE:-http://host.docker.internal:8000/api/v1}
+      FLAGSMITH_ENVIRONMENT_KEY: ${FLAGSMITH_ENVIRONMENT_KEY:-}
+      FLAGSMITH_IDENTITY: ${FLAGSMITH_IDENTITY:-demo-customer-17}
+    ports:
+      - '127.0.0.1:8765:8765'
+    volumes:
+      - rootnote-data:/data
+volumes:
+  rootnote-data:

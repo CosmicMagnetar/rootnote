@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+*.log
+.DS_Store
+
+*.db
+*.db-*
+
+.impeccable/
+docs_track3_competitive_notes.md

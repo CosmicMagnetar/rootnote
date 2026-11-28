@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "source": "fixture",
+  "identity": "demo-customer-17",
+  "flags": {"checkout_v2": true, "payment_route": "beta", "fraud_guard": false, "retry_enabled": true},
+  "observed_result": {"ok": false, "code": "CHECKOUT-502", "message": "Beta checkout dispatched without fraud guard; payment rejected", "latency_ms": 880}
+}

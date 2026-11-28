@@ -1,0 +1,425 @@
+{
+  "schema_version": 1,
+  "name": "External checkout acceptance test",
+  "status": "verified_in_test_space",
+  "scope": "Executed external acceptance-test command; conditional evidence limited to enumerated flag states",
+  "scenario_file": "/Users/krishna./Documents/Codex/2026-11-28/okay-for-now-i-already-have/work/original/rootnote-production-kit/adapters/checkout.json",
+  "healthy": {
+    "checkout_v2": false,
+    "payment_route": "stable",
+    "fraud_guard": true,
+    "retry_enabled": false
+  },
+  "failing": {
+    "checkout_v2": true,
+    "payment_route": "beta",
+    "fraud_guard": false,
+    "retry_enabled": true
+  },
+  "healthy_result": {
+    "ok": true,
+    "code": "CHECKOUT-200",
+    "stable": true,
+    "runs": [
+      {
+        "ok": true,
+        "code": "CHECKOUT-200",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      },
+      {
+        "ok": true,
+        "code": "CHECKOUT-200",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      },
+      {
+        "ok": true,
+        "code": "CHECKOUT-200",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      }
+    ]
+  },
+  "failing_result": {
+    "ok": false,
+    "code": "CHECKOUT-502",
+    "stable": true,
+    "runs": [
+      {
+        "ok": false,
+        "code": "CHECKOUT-502",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      },
+      {
+        "ok": false,
+        "code": "CHECKOUT-502",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      },
+      {
+        "ok": false,
+        "code": "CHECKOUT-502",
+        "valid": true,
+        "detail": "External application test (no real payments)"
+      }
+    ]
+  },
+  "changed_flags": [
+    "checkout_v2",
+    "payment_route",
+    "fraud_guard",
+    "retry_enabled"
+  ],
+  "minimal_failure_signatures": [
+    [
+      "checkout_v2",
+      "payment_route",
+      "fraud_guard"
+    ]
+  ],
+  "minimum_repairs": [
+    {
+      "changes": [
+        {
+          "flag": "checkout_v2",
+          "from": true,
+          "to": false
+        }
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "beta",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200"
+    },
+    {
+      "changes": [
+        {
+          "flag": "payment_route",
+          "from": "beta",
+          "to": "stable"
+        }
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "stable",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200"
+    },
+    {
+      "changes": [
+        {
+          "flag": "fraud_guard",
+          "from": false,
+          "to": true
+        }
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "beta",
+        "fraud_guard": true,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200"
+    }
+  ],
+  "minimality_witnesses": [
+    {
+      "signature": [
+        "checkout_v2",
+        "payment_route",
+        "fraud_guard"
+      ],
+      "fails": true,
+      "removals": [
+        {
+          "flag": "checkout_v2",
+          "heals": true,
+          "reproduces_incident": false
+        },
+        {
+          "flag": "payment_route",
+          "heals": true,
+          "reproduces_incident": false
+        },
+        {
+          "flag": "fraud_guard",
+          "heals": true,
+          "reproduces_incident": false
+        }
+      ],
+      "minimality_checked": true
+    }
+  ],
+  "trials": [
+    {
+      "changes": [],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "stable",
+        "fraud_guard": true,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "stable",
+        "fraud_guard": true,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "payment_route"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "beta",
+        "fraud_guard": true,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "fraud_guard"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "stable",
+        "fraud_guard": false,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "stable",
+        "fraud_guard": true,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "payment_route"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "beta",
+        "fraud_guard": true,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "fraud_guard"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "stable",
+        "fraud_guard": false,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "stable",
+        "fraud_guard": true,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "payment_route",
+        "fraud_guard"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "beta",
+        "fraud_guard": false,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "payment_route",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "beta",
+        "fraud_guard": true,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "fraud_guard",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "stable",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "payment_route",
+        "fraud_guard"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "beta",
+        "fraud_guard": false,
+        "retry_enabled": false
+      },
+      "result": "CHECKOUT-502",
+      "failed": true,
+      "stable": true,
+      "reproduces_incident": true
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "payment_route",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "beta",
+        "fraud_guard": true,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "fraud_guard",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "stable",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "payment_route",
+        "fraud_guard",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": false,
+        "payment_route": "beta",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-200",
+      "failed": false,
+      "stable": true,
+      "reproduces_incident": false
+    },
+    {
+      "changes": [
+        "checkout_v2",
+        "payment_route",
+        "fraud_guard",
+        "retry_enabled"
+      ],
+      "flags": {
+        "checkout_v2": true,
+        "payment_route": "beta",
+        "fraud_guard": false,
+        "retry_enabled": true
+      },
+      "result": "CHECKOUT-502",
+      "failed": true,
+      "stable": true,
+      "reproduces_incident": true
+    }
+  ],
+  "configuration_count": 16,
+  "process_executions": 54,
+  "limitations": [
+    "Does not prove causality outside supplied test and configurations",
+    "A passing regression test is not production safety verification",
+    "External command is trusted developer-supplied executable code"
+  ],
+  "receipt_sha256": "2e378ec814522b3ec52402c5db98598656c64556f9822e77d11319bd09dd6823"
+}

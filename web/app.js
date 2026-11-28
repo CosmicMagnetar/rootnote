@@ -1,0 +1,58 @@
+let activePlan=null;
+let last=null;let snapshot=null;
+const $=id=>document.getElementById(id);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,method='GET',body=null){const res=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):null});const v=await res.json();if(!res.ok)throw new Error(v.error||'Request failed');return v}
+function notify(m,err=false){$('notice').textContent=m;$('notice').classList.toggle('error',err)}
+function flagsHtml(x){return Object.entries(x).map(([k,v])=>`<div class="flag"><span class="flag-name">${esc(k)}</span><span class="flag-value ${v===false?'off':''}">${esc(v===true?'ON':v===false?'OFF':v)}</span></div>`).join('')}
+function render(r){last=r;snapshot=r.snapshot;$('flag-list').innerHTML=flagsHtml(snapshot.flags);renderReplayFlags(snapshot.flags);$('metric-status').textContent=r.observed.code;$('metric-runs').textContent=r.trials.length;$('metric-size').textContent=r.minimal_failure_sets.length?r.minimal_failure_sets[0].length+' flags':'None';$('metric-fixes').textContent=r.repair_candidates.filter(x=>x.resolved).length+' found';$('incident-status').textContent=r.observed.ok?'● Healthy':'● Failure reproduced';$('incident-status').classList.toggle('bad',!r.observed.ok);$('minimal-list').innerHTML=r.minimal_failure_sets.length?r.minimal_failure_sets.map(s=>s.map(n=>`<span>${esc(n)} = ${esc(snapshot.flags[n])}</span>`).join('')).join('<div style="width:100%"></div>'):'<span>No failing combination observed.</span>';$('repairs').innerHTML=r.repair_candidates.map(x=>`<div class="repair-row"><span>${esc(x.change)}: ${esc(x.from)} → ${esc(x.to)}</span><strong class="${x.resolved?'':'fail'}">${x.resolved?'RESOLVED':'STILL FAILS'}</strong></div>`).join('');$('matrix-count').textContent=r.trials.length+' RUNS';$('matrix-list').innerHTML=r.trials.map((x,i)=>`<div class="trial-row"><span>#${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.changes.join(', ')||'baseline')}</span><strong class="${x.failed?'fail':''}">${x.failed?'FAIL':'PASS'}</strong></div>`).join('');$('receipt-meta').innerHTML=[['Capture source',snapshot.source],['Identity',snapshot.identity],['Captured at',snapshot.captured_at],['Reproduced',String(r.reproduced)],['Flag count',Object.keys(snapshot.flags).length],['Generated trial runs',r.runs]].map(x=>`<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join('');const analysis=r.root_cause_diff||{};const cmp=analysis.comparison||{};
+$('root-diff').innerHTML=(cmp.differences||[]).map(d=>`<div class="diff-row ${d.changed?'changed':''}"><span>${esc(d.flag)}</span><span>${esc(d.healthy)}</span><strong>${esc(d.failing)}</strong></div>`).join('');
+$('diff-summary').textContent=(cmp.changed_count||0)+' settings differ · Healthy: '+(cmp.healthy_result?.code||'?')+' · Captured: '+(cmp.failing_result?.code||'?');
+$('verified-repairs').innerHTML=(analysis.minimum_repairs||[]).length?(analysis.minimum_repairs||[]).map((f,i)=>`<div class="fix-card"><small>VERIFIED REPAIR ${i+1}</small><p>${f.changes.map(x=>`${esc(x.flag)}: ${esc(x.from)} → ${esc(x.to)}`).join(', ')}</p><strong>${esc(f.verified_result.code)} · PASS</strong></div>`).join(''):`<p>No verified repair: ${esc(analysis.status||'unknown')}</p>`;
+$('json-view').textContent=JSON.stringify(r,null,2);}
+
+async function investigateAgent(){try{const r=await api('agent-investigate');$('agent-output').textContent=JSON.stringify(r,null,2);notify('Investigation complete. No changes made.')}catch(e){notify(e.message,true)}}
+async function generateAgentPlan(){try{const r=await api('agent-plan','POST',{live:$('agent-live').checked});activePlan=r;$('agent-plan-title').textContent='Proposed: '+r.flag+' = '+String(r.new_value);$('agent-plan-detail').textContent=JSON.stringify({mode:r.live?'LIVE FLAGSMITH':'LOCAL FIXTURE',old:r.old_value,new:r.new_value,command:r.proposed_command,identity:r.identity,risk:r.risk},null,2);$('agent-result').textContent='Plan generated. NOT APPROVED. No changes made.';}catch(e){notify(e.message,true)}}
+async function approveAgentPlan(){try{if(!activePlan)throw Error('Generate a plan first');activePlan=await api('agent-approve','POST',{plan_id:activePlan.plan_id});$('agent-result').textContent='Plan approved. No changes made until you click Apply.'}catch(e){notify(e.message,true)}}
+async function applyAgentPlan(){try{if(!activePlan)throw Error('Generate and approve a plan first');const r=await api('agent-apply','POST',{plan_id:activePlan.plan_id});activePlan=null;render(await api('investigate'));$('agent-result').textContent='Applied in '+r.mode+'; test result '+r.verification_result.code+'; verified='+r.verified;notify('Re-read state and verified '+r.verification_result.code)}catch(e){notify(e.message,true)}}
+
+function navigate(page){document.querySelectorAll('.page').forEach(e=>e.classList.toggle('hidden',e.id!==page));document.querySelectorAll('.nav').forEach(e=>{const on=e.dataset.page===page;e.classList.toggle('active',on);if(on)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')});window.scrollTo({top:0});$('page-crumb').textContent=page.toUpperCase().replace(/_/g,' ');}
+async function capture(which){try{notify(which==='live'?'Reading live Flagsmith identity evaluation…':'Capturing synthetic incident fixture…');const r=await api('capture-'+which,'POST');render(r.analysis);notify(which==='live'?'Live Flagsmith evaluation captured. The incident engine has not made any configuration changes.':'Synthetic demo capture complete. No actual Flagsmith environment was contacted.');}catch(e){notify(e.message,true)}}
+async function runProof(){try{notify('Running reproducibility, minimality and repair evidence checks…');const r=await api('proof');$('proof-status').textContent=r.status==='sample_verified'?'SAMPLE VERIFIED':'INCONCLUSIVE';$('proof-checks').innerHTML=r.checks.map(c=>`<div class="proof-line"><strong class="${c.passed?'proof-pass':'proof-fail'}">${c.passed?'PASS':'FAIL'} · ${esc(c.name.replaceAll('_',' '))}</strong><span>${esc(c.detail)}</span></div>`).join('');$('proof-witnesses').innerHTML=r.minimal_witnesses.map(w=>`<div class="proof-line"><strong>${esc(w.signature.join(' + '))}</strong><span>${esc(w.removals.map(x=>x.removed+': '+(x.passes?'healed':'still failing')).join(' · '))}</span></div>`).join('')||'<p>No minimality witnesses established.</p>';$('proof-controls').innerHTML=r.negative_controls.map(c=>`<div class="proof-line"><strong>${esc(c.flag)}</strong><span>Reverted; failure ${c.failure_persists?'still reproduced':'disappeared'}</span></div>`).join('')+r.verified_repairs.map(x=>`<div class="proof-line"><strong>Repair: ${esc(x.changes.map(c=>c.flag).join(', '))}</strong><span>${x.passed?'Retest passed':'Retest failed'}</span></div>`).join('');$('proof-scope').textContent=r.scope+' · Receipt '+r.fingerprint+' · Source '+r.source;notify('Proof suite complete: '+r.status);}catch(e){notify(e.message,true)}}
+async function init(){$('run-external').onclick=async()=>{try{notify('Running executable acceptance test across all flag configurations…');const r=await api('external-proof');$('external-summary').innerHTML=`<div class="proof-line"><strong>${esc(r.status)}</strong><span>${r.configuration_count} configurations · ${r.process_executions} process executions · ${r.minimum_repairs.length} verified minimal repairs</span></div><div class="proof-line"><strong>Minimal failure</strong><span>${esc(r.minimal_failure_signatures.map(x=>x.join(' + ')).join(' | '))}</span></div>`;$('external-raw').textContent=JSON.stringify({receipt_sha256:r.receipt_sha256,witnesses:r.minimality_witnesses,repairs:r.minimum_repairs,limitations:r.limitations},null,2);notify('External acceptance test complete: '+r.status)}catch(e){notify(e.message,true)}};$('run-proof').onclick=runProof;$('agent-investigate').onclick=investigateAgent;$('agent-model').onclick=async()=>{try{notify('Requesting an evidence-grounded recommendation from local Ollama…');const r=await api('agent-model');$('agent-output').textContent=JSON.stringify(r,null,2);notify('AI analysis complete. No changes made.')}catch(e){notify(e.message,true)}};$('agent-plan').onclick=generateAgentPlan;$('agent-approve').onclick=approveAgentPlan;$('agent-apply').onclick=applyAgentPlan;document.querySelectorAll('.nav').forEach(e=>e.addEventListener('click',()=>navigate(e.dataset.page)));$('capture-demo').onclick=()=>capture('demo');$('capture-live').onclick=()=>capture('live');$('run-replay').onclick=async()=>{try{let r=await api('investigate');render(r);$('replay-output').textContent=JSON.stringify({reproduced:r.reproduced,captured_code:r.snapshot.observed_result.code,replay_code:r.observed.code,result:r.observed.ok?'PASS':'EXPECTED FAILURE',flags:r.snapshot.flags},null,2)}catch(e){notify(e.message,true)}};$('run-analysis').onclick=async()=>{try{render(await api('investigate'));notify('Counterfactual matrix recomputed from actual local test executions.')}catch(e){notify(e.message,true)}};$('copy-json').onclick=async()=>{const b=$('copy-json');try{await navigator.clipboard.writeText(JSON.stringify(last,null,2));b.textContent='Copied ✓'}catch(e){b.textContent='Copy failed'}setTimeout(()=>{b.textContent='Copy'},1600)};$('export-test').onclick=()=>{location.href='/api/regression-test'};$('download-report').onclick=()=>{const blob=new Blob([JSON.stringify(last,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='rootnote-incident-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};try{const h=await api('health');$('connector-dot').style.background=h.live_configured?'#54dfb3':'#f0b566';$('connector-name').textContent=h.live_configured?'Flagsmith configured':'Demo mode';$('connector-extra').textContent=h.live_configured?'Live capture available':'Set environment key for live';render(await api('investigate'))}catch(e){notify('Cannot reach Rootnote server: '+e.message,true)}}init();
+
+function renderReplayFlags(flags) {
+  const list = $('replay-flags');
+  list.replaceChildren(...Object.entries(flags).map(([key, value]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary replay-flag';
+    button.draggable = true;
+    button.textContent = key + ': ' + value;
+    button.addEventListener('dragstart', event => {
+      event.dataTransfer.setData('text/plain', key);
+      event.dataTransfer.effectAllowed = 'copy';
+    });
+    button.addEventListener('click', () => replayBaselineFlag(key));
+    return button;
+  }));
+}
+function replayBaselineFlag(key) {
+  if (!last || !Object.hasOwn(last.snapshot.flags, key)) return;
+  const flags = {...last.snapshot.flags, [key]: last.baseline[key]};
+  const trial = last.trials.find(candidate =>
+    Object.keys(flags).every(name => candidate.flags[name] === flags[name]));
+  if (!trial) return;
+  $('replay-output').textContent = JSON.stringify({
+    flag: key, from: last.snapshot.flags[key], to: flags[key],
+    result: trial.code, passed: !trial.failed,
+    source: 'recorded counterfactual run'
+  }, null, 2);
+  $('replay-drop').textContent = key + ': ' + trial.code + (trial.failed ? ' · failed' : ' · passed');
+}
+$('replay-drop').addEventListener('dragover', event => { event.preventDefault(); $('replay-drop').classList.add('over'); });
+$('replay-drop').addEventListener('dragleave', () => $('replay-drop').classList.remove('over'));
+$('replay-drop').addEventListener('drop', event => {
+  event.preventDefault();
+  $('replay-drop').classList.remove('over');
+  replayBaselineFlag(event.dataTransfer.getData('text/plain'));
+});
