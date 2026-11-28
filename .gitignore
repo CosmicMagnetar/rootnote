@@ -9,3 +9,5 @@ __pycache__/
 
 .impeccable/
 docs_track3_competitive_notes.md
+rootnote.db
+*.db
