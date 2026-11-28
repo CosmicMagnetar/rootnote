@@ -12,7 +12,7 @@ Built for the Toggle Wars hackathon, Track 3 (build on open source Flagsmith).
 git clone https://github.com/CosmicMagnetar/rootnote
 cd rootnote
 python3 server.py            # open http://localhost:8765
-python3 -m unittest discover -s tests   # 58 tests
+python3 -m unittest discover -s tests   # 58 offline tests (+2 live Flagsmith tests when it is running)
 ```
 
 The site opens on a landing page. **Open the app** starts the investigation tool.
@@ -55,9 +55,9 @@ Four built-in scenarios show different failure shapes: three flags that must ali
 ## Flagsmith
 
 ```bash
-docker run -p 8000:8000 flagsmith/flagsmith:latest      # self-hosted Flagsmith
-export FLAGSMITH_API_BASE=http://localhost:8000/api/v1
-export FLAGSMITH_ENVIRONMENT_KEY=<client-side environment key>
+docker compose -f docker-compose.flagsmith.yml up -d        # self-hosted Flagsmith + Postgres
+python3 scripts/seed_flagsmith.py checkout               # creates the project, flags and two customers
+set -a; . ./.env.flagsmith; set +a                       # FLAGSMITH_API_BASE and FLAGSMITH_ENVIRONMENT_KEY
 python3 server.py
 ```
 
@@ -65,7 +65,7 @@ On the **Flagsmith** page enter one identity that works and one that fails. Root
 
 ## What it proves, and what it does not
 
-Results hold for the flag combinations that were tested, using the command you supplied. Rootnote does not prove causality outside your test, a passing regression test is not production safety, and it never infers a cause from correlation. The built-in scenarios are small example apps, not real incidents. Live Flagsmith capture has not been verified against a running Flagsmith in this repository's tests.
+Results hold for the flag combinations that were tested, using the command you supplied. Rootnote does not prove causality outside your test, a passing regression test is not production safety, and it never infers a cause from correlation. The built-in scenarios are small example apps, not real incidents. Live Flagsmith capture is verified by `tests/test_live_flagsmith.py`, which runs only when a seeded Flagsmith is up (it is skipped otherwise). Flagsmith writes remain untested.
 
 ## Security
 

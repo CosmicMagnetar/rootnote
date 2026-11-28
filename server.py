@@ -17,6 +17,17 @@ WEB=ROOT/'web'
 CURRENT={"snapshot":record(DEFAULT_FLAGS)}
 BIND={'host':'127.0.0.1'}
 
+def flagsmith_status():
+    base=os.getenv('FLAGSMITH_API_BASE','http://localhost:8000/api/v1').rstrip('/')
+    root=base.split('/api/')[0]
+    configured=bool(os.getenv('FLAGSMITH_ENVIRONMENT_KEY'))
+    reachable=False
+    try:
+        import urllib.request
+        urllib.request.urlopen(root+'/health',timeout=1.2).read(1);reachable=True
+    except Exception:pass
+    return {'configured':configured,'reachable':reachable,'base':base}
+
 def custom_allowed():
     return os.getenv('ROOTNOTE_ALLOW_CUSTOM')=='1' or BIND['host'] in ('127.0.0.1','localhost','::1')
 
@@ -95,7 +106,7 @@ class Handler(SimpleHTTPRequestHandler):
             except (AdapterError,ValueError) as e:return self.sendjson({'error':str(e)},400)
             except Exception as e:return self.sendjson({'error':str(e)},500)
             return self.sendjson({'error':'Unknown endpoint'},404)
-        if path=='/api/health':return self.sendjson({'ok':True,'live_configured':bool(os.getenv('FLAGSMITH_ENVIRONMENT_KEY')),'version':'0.6.0','live_writes_enabled':os.getenv('ROOTNOTE_ALLOW_LIVE_WRITES')=='1','custom_commands':custom_allowed()})
+        if path=='/api/health':return self.sendjson({'ok':True,'live_configured':bool(os.getenv('FLAGSMITH_ENVIRONMENT_KEY')),'version':'0.6.0','live_writes_enabled':os.getenv('ROOTNOTE_ALLOW_LIVE_WRITES')=='1','custom_commands':custom_allowed(),'flagsmith':flagsmith_status()})
         if path=='/api/snapshot':return self.sendjson(CURRENT['snapshot'])
         if path=='/api/history':return self.sendjson({'captures':list_history()})
         if path.startswith('/api/history/'):

@@ -8,9 +8,8 @@ RN.REPO = 'https://github.com/CosmicMagnetar/rootnote';
 RN.sleep = ms => new Promise(r => setTimeout(r, ms));
 
 RN.logoSymbol = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="rn-logo" viewBox="0 0 32 32">
-<rect x="1.5" y="1.5" width="29" height="29" rx="8" class="lg-tile"/>
-<path d="M12 7v15" class="lg-pole"/><path d="M12 7l11 4.2L12 15.4z" class="lg-flag"/>
-<path d="M12 22v4M12 22c0 2.6-2.6 3.6-5 4M12 22c0 2.6 2.6 3.6 5 4" class="lg-root"/></symbol></svg>`;
+<rect width="32" height="32" rx="8" class="lg-tile"/>
+<path d="M8.5 6h4.5v20H8.5z" class="lg-mark"/><path d="M13 6l12.5 5.75L13 17.5z" class="lg-mark"/><path d="M11 18.2l12.2 7.8" class="lg-leg"/></symbol></svg>`;
 RN.logo = '<svg class="logo" aria-hidden="true"><use href="#rn-logo"/></svg>';
 
 /* Theme: system by default, explicit choice remembered */

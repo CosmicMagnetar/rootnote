@@ -11,3 +11,4 @@ __pycache__/
 docs_track3_competitive_notes.md
 rootnote.db
 *.db
+.env.flagsmith

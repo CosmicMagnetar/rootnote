@@ -80,7 +80,8 @@ pages.overview = async tok => {
   try { a = await inBody('scan', 'Running ' + sc.combinations + ' combinations', analysis(), 1000); } catch (e) { if (tok === token) $('body').innerHTML = errBox(e, 'Open "Your tests" to check the command.'); return; }
   if (tok !== token) return;
   const minSizes = a.minimal_failure_signatures.map(s => s.length);
-  $('body').innerHTML = failBanner(a) + `
+  const seen = (() => { try { return localStorage.getItem('rootnote-intro'); } catch (_) { return '1'; } })();
+  $('body').innerHTML = failBanner(a) + (seen ? '' : `<div class="intro sec" id="intro"><h2>In plain words</h2><ol><li><b>Feature flags</b> are switches that turn parts of an app on or off.</li><li>Something broke after some switches were flipped. Rootnote <b>flips them in every combination</b> and runs your test each time.</li><li>It then tells you <b>which switches cause the failure</b> and which single change fixes it.</li></ol><div class="row"><button class="btn primary" id="intro-ok" type="button">Got it</button></div></div>`) + `
     <div class="grid2 wide sec">
       <div class="panel"><div class="ph2"><h2>Flags</h2><span class="note" id="board-state"></span></div><div id="board"></div>
         <div class="row mt"><button class="btn primary" id="run-draft" type="button">Run test</button><button class="btn" id="use-healthy" type="button">Healthy settings</button><button class="btn" id="use-failing" type="button">Failing settings</button></div></div>
@@ -93,6 +94,7 @@ pages.overview = async tok => {
       <div class="stat"><dt>Verified fixes</dt><dd data-n="${a.minimum_repairs.length}">0</dd></div>
     </dl>
     <div class="panel sec"><div class="ph2"><h2>Every combination</h2><button class="btn sm" data-go="combos" type="button">Open full graph</button></div><div id="mini"></div></div>`;
+  const io = $('intro-ok'); if (io) io.onclick = () => { try { localStorage.setItem('rootnote-intro', '1'); } catch (_) {} $('intro').remove(); };
   view.querySelectorAll('.stat dd').forEach(d => countTo(d, d.dataset.n));
   RN.drawLattice($('mini'), a, {compact: true});
   renderBoard(); renderResult();
@@ -259,22 +261,24 @@ function renderScenarioList() {
 }
 
 pages.flagsmith = async tok => {
-  const h = state.health, sc = state.sc, view = $('view');
+  const h = state.health, sc = state.sc, view = $('view'), fsx = h.flagsmith || {};
+  try { state.health = await api('health'); updateChip(); } catch (_) {}
   view.innerHTML = head('Flagsmith', 'Use real flag values from a self-hosted Flagsmith. Compare a customer who works with one who does not, and Rootnote finds the flags responsible.') +
     `<div class="grid2 sec"><div class="panel"><div class="ph2"><h2>Compare two customers</h2></div>
-      <form id="fs-form"><div class="fld"><span>Customer that works (identity)</span><input type="text" id="fs-h" placeholder="customer-healthy-42"></div>
-      <div class="fld"><span>Customer that fails (identity)</span><input type="text" id="fs-f" placeholder="customer-failing-17"></div>
+      <form id="fs-form"><div class="fld"><span>Customer that works (identity)</span><input type="text" id="fs-h" value="${esc(sc.id)}-healthy"></div>
+      <div class="fld"><span>Customer that fails (identity)</span><input type="text" id="fs-f" value="${esc(sc.id)}-failing"></div>
       <p class="note">Uses the scenario <b>${esc(sc.name)}</b>. Rootnote reads each customer's flag values from Flagsmith (read only), then runs your test on both sets of values.</p>
       <div class="row mt"><button class="btn primary" id="fs-run" type="submit">Compare in Flagsmith</button></div></form><p class="err" id="fs-err" role="alert"></p></div>
-    <div class="panel"><div class="ph2"><h2>Connection</h2><span class="tag ${h.live_configured ? 'ok' : ''}">${h.live_configured ? 'Key set' : 'Not set up'}</span></div>
-      <dl class="stats" style="grid-template-columns:1fr;margin-bottom:12px"><div class="stat" style="padding:10px 14px"><dt>Environment key</dt><dd style="font-size:15px;font-family:var(--sans);font-weight:500">${h.live_configured ? 'Set on this server' : 'Not set'}</dd></div><div class="stat" style="padding:10px 14px"><dt>Writes to Flagsmith</dt><dd style="font-size:15px;font-family:var(--sans);font-weight:500">${h.live_writes_enabled ? 'Enabled' : 'Off, read only'}</dd></div></dl>
-      <div class="code"><button class="btn sm copy" id="copy-fs" type="button">Copy</button><pre id="fs-cmd">docker run -p 8000:8000 flagsmith/flagsmith:latest
-export FLAGSMITH_API_BASE=http://localhost:8000/api/v1
-export FLAGSMITH_ENVIRONMENT_KEY=&lt;client-side key&gt;
+    <div class="panel"><div class="ph2"><h2>Connection</h2><span class="tag ${fsx.reachable && fsx.configured ? 'ok' : ''}">${fsx.reachable && fsx.configured ? 'Connected' : fsx.reachable ? 'Running, no key' : 'Not running'}</span></div>
+      <dl class="stats" style="grid-template-columns:1fr;margin-bottom:12px"><div class="stat" style="padding:10px 14px"><dt>Flagsmith server</dt><dd style="font-size:16px;font-family:var(--sans);font-weight:500">${fsx.reachable ? 'Reachable at ' + esc(fsx.base || '') : 'Not reachable'}</dd></div><div class="stat" style="padding:10px 14px"><dt>Environment key</dt><dd style="font-size:16px;font-family:var(--sans);font-weight:500">${fsx.configured ? 'Set on this server' : 'Not set'}</dd></div><div class="stat" style="padding:10px 14px"><dt>Writes to Flagsmith</dt><dd style="font-size:15px;font-family:var(--sans);font-weight:500">${h.live_writes_enabled ? 'Enabled' : 'Off, read only'}</dd></div></dl>
+      <div class="code"><button class="btn sm copy" id="copy-fs" type="button">Copy</button><pre id="fs-cmd">docker compose -f docker-compose.flagsmith.yml up -d
+python3 scripts/seed_flagsmith.py ${esc(sc.id)}
+set -a; . ./.env.flagsmith; set +a
 python3 server.py</pre></div>
       <p class="note mt">Hosting guide: <a href="https://docs.flagsmith.com/deployment-self-hosting/hosting-guides/docker" target="_blank" rel="noreferrer">docs.flagsmith.com</a></p></div></div>
     <div id="fs-out"></div>`;
   $('copy-fs').onclick = e => RN.copy(e.currentTarget, $('fs-cmd').textContent);
+  if (new URL(location.href).searchParams.get('run') === '1') setTimeout(() => $('fs-form').requestSubmit(), 200);
   $('fs-form').onsubmit = ev => { ev.preventDefault(); busy($('fs-run'), async () => {
     $('fs-err').textContent = '';
     const out = $('fs-out'); out.innerHTML = '';
@@ -283,6 +287,7 @@ python3 server.py</pre></div>
       out.innerHTML = '<div class="panel" id="fs-body"></div>';
       const a = await RN.withLoader($('fs-body'), 'plug', 'Reading flags from Flagsmith', p, 1000);
       $('fs-body').innerHTML = `<div class="ph2"><h2>Result for these two customers</h2><span class="tag ${a.status === 'verified_in_test_space' ? 'ok' : 'bad'}">${a.status === 'verified_in_test_space' ? 'Verified' : 'Inconclusive'}</span></div>
+        <div class="scroll" style="margin-bottom:12px"><table class="tbl"><thead><tr><th>Flag (read from Flagsmith)</th><th>${esc($('fs-h').value)}</th><th>${esc($('fs-f').value)}</th></tr></thead><tbody>${Object.keys(a.healthy).map(k => { const d = a.healthy[k] !== a.failing[k]; return `<tr class="${d ? 'diff' : ''}"><td>${esc(k)}</td><td>${esc(fmt(a.healthy[k]))}</td><td class="${d ? 'f' : ''}">${esc(fmt(a.failing[k]))}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="row" style="margin-bottom:10px">${a.minimal_failure_signatures.map(s => chips(s, 'fail')).join('') || '<span class="note">No cause found</span>'}</div>
         <p class="note">Changed flags: ${esc(a.changed_flags.join(', ') || 'none')} · ${a.configuration_count} combinations · fixes: ${a.minimum_repairs.map(r => r.changes.map(c => c.flag + ' to ' + fmt(c.to)).join(' and ')).join('; ') || 'none'}</p><div id="fs-lat" class="mt"></div>`;
       RN.drawLattice($('fs-lat'), a, {compact: true});
@@ -321,6 +326,18 @@ python3 -m unittest discover -s tests   # 58 tests</pre></div></div>
   $('cp-dev').onclick = e => RN.copy(e.currentTarget, $('dev').textContent.replace(/ +#.*$/gm, ''));
 };
 
+function updateChip() {
+  const f = (state.health || {}).flagsmith || {}, c = $('fs-chip');
+  c.className = 'fs-chip ' + (f.reachable && f.configured ? 'on' : f.reachable || f.configured ? 'warn' : '');
+  $('fs-chip-t').textContent = f.reachable && f.configured ? 'Flagsmith connected' : f.reachable ? 'Flagsmith running, no key' : 'Flagsmith not connected';
+}
+const ORDER = ['overview', 'reproduce', 'changed', 'combos', 'verify', 'fix', 'report'];
+const NEXT_WHY = {reproduce: 'Check the failure is repeatable', changed: 'See which flags differ', combos: 'See every combination', verify: 'Try to prove it wrong', fix: 'Get the verified fix', report: 'Save the evidence'};
+function appendNext(page) {
+  const i = ORDER.indexOf(page); if (i < 0 || i === ORDER.length - 1) return;
+  const n = ORDER[i + 1], v = $('view'); if (v.querySelector('.next')) return;
+  v.insertAdjacentHTML('beforeend', `<div class="next"><div class="lbl">Next step<b>${esc(TITLES[n])}</b><span>${esc(NEXT_WHY[n])}</span></div><button class="btn primary" data-go="${n}" type="button">Continue</button></div>`);
+}
 /* ---------- Navigation ---------- */
 const TITLES = {overview: 'Overview', reproduce: 'Reproduce', changed: 'What changed', combos: 'All combinations', verify: 'Double-check', fix: 'Fix it', scenarios: 'Your tests', flagsmith: 'Flagsmith', report: 'Report', contribute: 'Contribute'};
 async function navigate(page, fromHash) {
@@ -330,7 +347,7 @@ async function navigate(page, fromHash) {
   if (!fromHash && location.hash !== '#' + page) history.replaceState(null, '', location.pathname + location.search + '#' + page);
   window.scrollTo({top: 0});
   const tok = ++token;
-  try { await pages[page](tok); } catch (e) { if (tok === token) $('view').innerHTML = errBox(e); }
+  try { await pages[page](tok); if (tok === token) appendNext(page); } catch (e) { if (tok === token) $('view').innerHTML = errBox(e); }
 }
 document.getElementById('side').addEventListener('click', e => { const b = e.target.closest('.nv'); if (b) navigate(b.dataset.page); });
 document.getElementById('view').addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) navigate(g.dataset.go); });
@@ -338,7 +355,7 @@ window.addEventListener('hashchange', () => navigate(location.hash.slice(1), tru
 
 (async function init() {
   try {
-    state.health = await api('health');
+    state.health = await api('health'); updateChip();
     await loadScenarios();
   } catch (e) {
     $('view').innerHTML = errBox(e, 'Start the server with: python3 server.py');

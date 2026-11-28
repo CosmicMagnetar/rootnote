@@ -12,7 +12,7 @@
 .lattice .nd.p circle:first-child{fill:var(--pass)} .lattice .nd.f circle:first-child{fill:var(--fail)} .lattice .nd.x circle:first-child{fill:var(--muted)}
 .lattice .nd .ring{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 3;animation:turn 14s linear infinite;transform-box:fill-box;transform-origin:center}
 .lattice .nd:hover circle:first-child,.lattice .nd:focus-visible circle:first-child{stroke:var(--text)}
-.lattice .lh{font:500 11px var(--mono);fill:var(--muted)}
+.lattice .lh{font:500 12px var(--mono);fill:var(--muted)}
 .lattice.still .nd,.lattice.still .e{animation-duration:.01ms;animation-delay:0ms}
 @keyframes pop{from{opacity:0;transform:scale(.3)}to{opacity:1;transform:none}}
 @keyframes turn{to{transform:rotate(360deg)}}
@@ -27,7 +27,7 @@
 
 /* Loader scenes */
 .loader{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:44px 16px;animation:fade .25s both}
-.loader p{font:500 13px var(--mono);color:var(--muted)}
+.loader p{font:500 14px var(--mono);color:var(--muted)}
 .loader-art{width:min(280px,70vw)}
 .scene{width:100%;height:auto;display:block}
 .scene .rail,.scene .win,.scene .blk{fill:var(--raise);stroke:var(--line2)}
