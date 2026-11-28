@@ -49,3 +49,32 @@ def capture_flags(identity, expected):
     if missing:
         raise ValueError("Flagsmith is missing required flags: " + ", ".join(sorted(missing)))
     return {name: resolved[name] for name in expected}
+
+
+def capture_all(identity):
+    """Every flag Flagsmith serves this identity: booleans for on/off flags, text or numbers for remote-config flags."""
+    key = os.getenv("FLAGSMITH_ENVIRONMENT_KEY", "").strip()
+    if not key:
+        raise ValueError("Set FLAGSMITH_ENVIRONMENT_KEY before reading Flagsmith.")
+    base = os.getenv("FLAGSMITH_API_BASE", "http://localhost:8000/api/v1").rstrip("/")
+    request = Request(f"{base}/identities/?{urlencode({'identifier': identity})}",
+                      headers={"X-Environment-Key": key, "Accept": "application/json"})
+    with urlopen(request, timeout=5) as response:
+        payload = json.load(response)
+    rows = payload.get("flags") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise ValueError("Flagsmith response did not contain a flag list.")
+    out = {}
+    for row in rows:
+        feature = row.get("feature")
+        name = feature.get("name") if isinstance(feature, dict) else feature
+        if not isinstance(name, str):
+            continue
+        value = row.get("feature_state_value")
+        if value is None:
+            out[name] = bool(row.get("enabled"))
+        elif isinstance(value, str) and value.lstrip("-").isdigit():
+            out[name] = int(value)
+        else:
+            out[name] = value
+    return out

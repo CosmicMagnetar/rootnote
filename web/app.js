@@ -230,6 +230,11 @@ pages.scenarios = async tok => {
        <div class="fld"><span>Name</span><input type="text" id="f-name" maxlength="80" placeholder="Checkout returns 502"></div>
        <div class="fld"><span>What goes wrong (optional)</span><input type="text" id="f-desc" maxlength="300"></div>
        <div class="fld"><span>Test command</span><input type="text" class="mono-in" id="f-cmd" placeholder="pytest -x tests/test_checkout.py"><span class="note">Runs from the Rootnote folder, once per combination. It must print one JSON line like {"ok": false, "code": "502"}, or be wrapped so exit code 0 means pass. It reads flags from the ROOTNOTE_FLAGS_JSON environment variable.</span></div>
+       <div class="fld detect"><span>Find the flags automatically (optional)</span>
+         <div class="detbox"><p class="note">Fill in the table below for you. You can still edit, add or remove every row afterwards.</p>
+           <div class="detrow"><input type="text" class="mono-in" id="d-h" placeholder="customer that works" aria-label="Customer that works"><input type="text" class="mono-in" id="d-f" placeholder="customer that fails" aria-label="Customer that fails"><button class="btn" id="det-fs" type="button">Detect from Flagsmith</button></div>
+           <div class="detrow"><input type="text" class="mono-in" id="d-path" placeholder="/path/to/your/app/source" aria-label="Folder with your source code"><button class="btn" id="det-code" type="button">Detect from my code</button></div>
+           <p class="note" id="det-note" role="status"></p></div></div>
        <div class="fld"><span>Flags (up to 8)</span><div class="frows" id="f-flags"><div class="frm head"><span>Name</span><span>Healthy value</span><span>Failing value</span><span></span></div></div><div class="row"><button class="btn sm" id="add-flag" type="button">Add a flag</button></div></div>
        <div class="row"><button class="btn primary" id="save-scn" type="submit">Save and investigate</button></div><p class="err" id="f-err" role="alert"></p></form>` : '<p class="note">Adding commands is switched off on this server. Set <code>ROOTNOTE_ALLOW_CUSTOM=1</code> to turn it on. Only do this on a server you trust, because the command runs on that machine.</p>'}</div>`;
   renderScenarioList();
@@ -238,6 +243,20 @@ pages.scenarios = async tok => {
   const addRow = (n = '', hv = '', fv = '') => { const d = document.createElement('div'); d.className = 'frm'; d.innerHTML = `<input type="text" class="mono-in" placeholder="flag_name" value="${esc(n)}" aria-label="Flag name"><input type="text" class="mono-in" placeholder="off" value="${esc(hv)}" aria-label="Healthy value"><input type="text" class="mono-in" placeholder="on" value="${esc(fv)}" aria-label="Failing value"><button class="btn quiet sm" type="button" aria-label="Remove flag">Remove</button>`; d.querySelector('button').onclick = () => d.remove(); rows.appendChild(d); };
   addRow(); addRow();
   $('add-flag').onclick = () => { if (rows.querySelectorAll('.frm:not(.head)').length < 8) addRow(); else toast('Eight flags is the limit.', true); };
+  const fill = list => { rows.querySelectorAll('.frm:not(.head)').forEach(r => r.remove()); list.forEach(f => addRow(f.name, fmt(f.healthy), fmt(f.failing))); if (!list.length) addRow(); };
+  $('det-fs').onclick = e => busy(e.currentTarget, async () => {
+    $('det-note').textContent = '';
+    const r = await api('detect/flagsmith', 'POST', {healthy_identity: $('d-h').value, failing_identity: $('d-f').value});
+    fill(r.flags); $('det-note').textContent = 'Found ' + r.total_in_flagsmith + ' flags in Flagsmith. ' + r.note + ' Differing flags are listed first.';
+    toast('Filled in ' + r.flags.length + ' flags from Flagsmith. Edit them if you like.');
+  });
+  $('det-code').onclick = e => busy(e.currentTarget, async () => {
+    $('det-note').textContent = '';
+    const r = await api('detect/code', 'POST', {path: $('d-path').value});
+    fill(r.flags);
+    $('det-note').textContent = r.found ? 'Scanned ' + r.scanned_files + ' files and found ' + r.found + ' flag names. ' + r.note : 'Scanned ' + r.scanned_files + ' files and found no flag checks. Add flags by hand below.';
+    toast(r.found ? 'Filled in ' + r.flags.length + ' flags from your code. Check the values.' : 'No flags found in that folder.', !r.found);
+  });
   view.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { const x = EXAMPLES[b.dataset.ex]; $('f-name').value = x.name; $('f-desc').value = x.description; $('f-cmd').value = x.command; rows.querySelectorAll('.frm:not(.head)').forEach(r => r.remove()); x.flags.forEach(f => addRow(...f)); });
   $('scn-form').onsubmit = ev => { ev.preventDefault(); busy($('save-scn'), async () => {
     $('f-err').textContent = '';

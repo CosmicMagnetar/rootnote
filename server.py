@@ -137,6 +137,15 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.guard("POST"):return
         path=urlparse(self.path).path
         try:
+            if path in ('/api/detect/flagsmith','/api/detect/code'):
+                length=int(self.headers.get('Content-Length','0'))
+                if length>5000 or length<2:raise ValueError('Invalid payload')
+                data=json.loads(self.rfile.read(length))
+                if path.endswith('/flagsmith'):
+                    h,f=data.get('healthy_identity'),data.get('failing_identity')
+                    if not (isinstance(h,str) and isinstance(f,str) and h.strip() and f.strip() and len(h)<200 and len(f)<200):raise ValueError('Give both a healthy and a failing identity')
+                    return self.sendjson(scenarios.detect_flagsmith(h.strip(),f.strip()))
+                return self.sendjson(scenarios.detect_code(data.get('path',''),allow=custom_allowed()))
             if path=='/api/scenarios' or path.startswith('/api/scenarios/'):
                 length=int(self.headers.get('Content-Length','0'))
                 if length>20000 or length<0:raise ValueError('Invalid payload length')
