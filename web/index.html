@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <meta name="description" content="Rootnote runs your own test against every combination of your feature flags, finds the smallest set that causes a failure, and proves which change fixes it. Open source.">
 <title>Rootnote: find the flag that broke it</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff5a36'/%3E%3Cpath d='M8.5 6h4.5v20H8.5z' fill='%2317080a'/%3E%3Cpath d='M13 6l12.5 5.75L13 17.5z' fill='%2317080a'/%3E%3Cpath d='M11 18.2l12.2 7.8' stroke='%2317080a' stroke-width='4.6' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/rootnote-logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/art.css"><link rel="stylesheet" href="/landing.css">
@@ -14,10 +14,9 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <script src="/art.js"></script>
-<script>document.body.insertAdjacentHTML('afterbegin', RN.logoSymbol)</script>
 
 <header class="nav">
-  <a class="brand" href="/" aria-label="Rootnote home"><script>document.write(RN.logo)</script><span class="wordmark">Rootnote</span></a>
+  <a class="brand" href="/" aria-label="Rootnote home"><img class="logo" src="/rootnote-logo.svg" width="28" height="28" alt=""><span class="wordmark">Rootnote</span></a>
   <nav class="nav-links" aria-label="Page sections">
     <a href="#how">How it works</a><a href="#any">Your app</a><a href="#live">Try it</a><a href="#contribute">Contribute</a>
   </nav>
@@ -117,7 +116,7 @@ cd rootnote &amp;&amp; python3 server.py</pre>
 
 <footer class="foot">
   <div class="wrap row">
-    <span class="brandline"><script>document.write(RN.logo)</script> Rootnote</span>
+    <span class="brandline"><img class="logo" src="/rootnote-logo.svg" width="28" height="28" alt=""> Rootnote</span>
     <span class="muted">Open source. Built for the Toggle Wars hackathon, Track 3.</span>
     <a href="https://github.com/CosmicMagnetar/rootnote" target="_blank" rel="noreferrer">GitHub</a>
   </div>

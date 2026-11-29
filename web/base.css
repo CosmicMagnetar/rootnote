@@ -34,7 +34,6 @@ pre{margin:0;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:
 
 /* Logo: accent tile, solid glyph. Works in one colour and at 16px. */
 .logo{width:28px;height:28px;display:block;flex:0 0 auto}
-.lg-tile{fill:var(--accent)} .lg-mark{fill:var(--accent-ink)} .lg-leg{stroke:var(--accent-ink);stroke-width:4.6;stroke-linecap:butt;fill:none}
 .wordmark{font:600 20px/1 var(--display);letter-spacing:-.02em}
 .brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;min-height:32px}
 

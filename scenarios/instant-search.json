@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "builtin": true,
+  "name": "Instant search returns no results",
+  "description": "Compare two customers to find the feature flag that breaks the search smoke test.",
+  "command": ["python3", "-S", "scenarios/apps/instant_search_app.py"],
+  "healthy": {"instant_search": false},
+  "failing": {"instant_search": true},
+  "flag_notes": {"instant_search": "Enable the new instant search handler"}
+}
